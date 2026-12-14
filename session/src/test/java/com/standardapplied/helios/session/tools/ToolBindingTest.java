@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.standardapplied.helios.core.model.ToolCall;
 import com.standardapplied.helios.core.tool.Tool;
 import com.standardapplied.helios.core.tool.ToolResult;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -45,7 +46,8 @@ final class ToolBindingTest {
                     ToolCategory.READ,
                     args -> ToolPermissionKey.of("x"),
                     ctx -> true,
-                    Optional.empty()));
+                    Optional.empty(),
+                    args -> Optional.empty()));
     assertEquals("tool must not be null", ex.getMessage());
   }
 
@@ -60,7 +62,8 @@ final class ToolBindingTest {
                     null,
                     args -> ToolPermissionKey.of("t"),
                     ctx -> true,
-                    Optional.empty()));
+                    Optional.empty(),
+                    args -> Optional.empty()));
     assertEquals("category must not be null", ex.getMessage());
   }
 
@@ -71,7 +74,12 @@ final class ToolBindingTest {
             NullPointerException.class,
             () ->
                 new ToolBinding(
-                    dummyTool("t"), ToolCategory.READ, null, ctx -> true, Optional.empty()));
+                    dummyTool("t"),
+                    ToolCategory.READ,
+                    null,
+                    ctx -> true,
+                    Optional.empty(),
+                    args -> Optional.empty()));
     assertEquals("permissionKeyExtractor must not be null", ex.getMessage());
   }
 
@@ -86,7 +94,8 @@ final class ToolBindingTest {
                     ToolCategory.READ,
                     args -> ToolPermissionKey.of("t"),
                     null,
-                    Optional.empty()));
+                    Optional.empty(),
+                    args -> Optional.empty()));
     assertEquals("visibility must not be null", ex.getMessage());
   }
 
@@ -101,8 +110,25 @@ final class ToolBindingTest {
                     ToolCategory.READ,
                     args -> ToolPermissionKey.of("t"),
                     ctx -> true,
-                    null));
+                    null,
+                    args -> Optional.empty()));
     assertEquals("pathArgument must not be null", ex.getMessage());
+  }
+
+  @Test
+  void canonicalConstructorRejectsNullTimeoutResolver() {
+    var ex =
+        assertThrows(
+            NullPointerException.class,
+            () ->
+                new ToolBinding(
+                    dummyTool("t"),
+                    ToolCategory.READ,
+                    args -> ToolPermissionKey.of("t"),
+                    ctx -> true,
+                    Optional.empty(),
+                    null));
+    assertEquals("timeoutResolver must not be null", ex.getMessage());
   }
 
   // ── builder happy path ────────────────────────────────────────────────────
@@ -436,5 +462,60 @@ final class ToolBindingTest {
     assertNotNull(binding.category());
     assertNotNull(binding.permissionKeyExtractor());
     assertNotNull(binding.visibility());
+    assertNotNull(binding.timeoutResolver());
+    assertEquals(Optional.empty(), binding.resolveTimeout(call("Read", Map.of())));
+  }
+
+  // ── timeout resolver ──────────────────────────────────────────────────────
+
+  @Test
+  void withTimeoutResolverRejectsNull() {
+    var ex =
+        assertThrows(
+            NullPointerException.class,
+            () -> ToolBinding.newBuilder(dummyTool("t")).withTimeoutResolver(null));
+    assertEquals("timeoutResolver must not be null", ex.getMessage());
+  }
+
+  @Test
+  void resolveTimeoutHonorsCustomResolverAndGuardsInvalidReturns() {
+    var custom =
+        ToolBinding.newBuilder(dummyTool("Run"))
+            .withCategory(ToolCategory.EXECUTION)
+            .withTimeoutResolver(
+                args ->
+                    args.get("sec") instanceof Integer s
+                        ? Optional.of(Duration.ofSeconds(s))
+                        : Optional.empty())
+            .build();
+    assertEquals(
+        Optional.of(Duration.ofSeconds(45)), custom.resolveTimeout(call("Run", Map.of("sec", 45))));
+    assertEquals(Optional.empty(), custom.resolveTimeout(call("Run", Map.of())));
+    assertEquals(
+        "call must not be null",
+        assertThrows(NullPointerException.class, () -> custom.resolveTimeout(null)).getMessage());
+
+    var returnsNull =
+        ToolBinding.newBuilder(dummyTool("Run"))
+            .withCategory(ToolCategory.EXECUTION)
+            .withTimeoutResolver(args -> null)
+            .build();
+    assertEquals(
+        "timeoutResolver returned null",
+        assertThrows(
+                NullPointerException.class, () -> returnsNull.resolveTimeout(call("Run", Map.of())))
+            .getMessage());
+
+    var returnsZero =
+        ToolBinding.newBuilder(dummyTool("Run"))
+            .withCategory(ToolCategory.EXECUTION)
+            .withTimeoutResolver(args -> Optional.of(Duration.ZERO))
+            .build();
+    assertEquals(
+        "timeout must be strictly positive, got PT0S",
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> returnsZero.resolveTimeout(call("Run", Map.of())))
+            .getMessage());
   }
 }

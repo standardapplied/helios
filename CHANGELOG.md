@@ -4,6 +4,35 @@ All notable changes to Helios are documented here. Versions follow [SemVer](http
 
 ## Unreleased
 
+### Added
+
+- `session.SessionLimits`: optional `maxToolTimeout` component, `effectiveMaxToolTimeout()`, and
+  `Builder.withMaxToolTimeout(...)` / `withoutMaxToolTimeout()`. Bounds per-call timeouts requested
+  by a `ToolBinding`'s timeout resolver; when unset, defaults to `toolTimeoutDefault` (fail-safe).
+- `session.tools.ToolBinding`: `timeoutResolver` component, `resolveTimeout(ToolCall)`, and
+  `Builder.withTimeoutResolver(Function<Map<String, Object>, Optional<Duration>>)`. Built-in
+  `ExecuteTool` registers a resolver for `timeoutSeconds` (including process-reap headroom so
+  `BoundedProcess` surfaces structured `TIMEOUT` results cleanly inside the outer watchdog).
+- `session.execution.LocalProcessExecutionProvider.Builder.withWorkingDirectory(Path)`: optional
+  persistent default working directory for invocations omitting `ExecutionRequest.workingDirectory()`.
+- `session.TurnMeter` and `SessionOptions.Builder.withMeter(TurnMeter)`: opt-in, cache-preserving
+  telemetry line appended to the final tool result of each tool round in history (after truncation,
+  redacted, never altering `QueryEvent.ToolResult` or `PostToolUse` hooks). Ships `disabled()`
+  (default) and `standard()`.
+- `session.ToolOutputSpillover` and
+  `SessionOptions.Builder.withToolOutputSpillover(ToolOutputSpillover)`: opt-in sink for oversized
+  tool outputs exceeding `SessionLimits.maxToolResultChars()`. Receives already-redacted text,
+  writes owner-only (`0600`) `CREATE_NEW` UTF-8 files in `toDirectory(Path)` /
+  `toDirectory(Path, String)`, and includes `; full output: <ref>` in the truncation marker.
+
+### Breaking
+
+- `SessionLimits`, `ToolBinding`, and `SessionOptions` canonical record constructors gain their new
+  components (`Optional<Duration> maxToolTimeout`,
+  `Function<Map<String, Object>, Optional<Duration>> timeoutResolver`, and
+  `TurnMeter turnMeter, ToolOutputSpillover toolOutputSpillover` respectively); callers using
+  builders are unaffected.
+
 ## [3.2.2] — 2026-12-07 — Nullable JSON Schema types across providers and OpenAI strict mode
 
 ### Added

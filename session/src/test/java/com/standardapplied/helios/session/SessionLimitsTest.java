@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.standardapplied.helios.core.common.CostEstimate;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.function.BiFunction;
 import java.util.function.Function;
@@ -37,7 +38,8 @@ final class SessionLimitsTest {
             32_000L,
             StreamRetryPolicy.defaults(),
             Duration.ofSeconds(7),
-            2_048);
+            2_048,
+            Optional.of(Duration.ofMinutes(5)));
     assertEquals(50, l.maxTurns());
     assertEquals(OptionalLong.of(12_500_000L), l.maxBudgetMicroUsd());
     assertEquals(Duration.ofMinutes(30), l.maxWallClock());
@@ -47,6 +49,8 @@ final class SessionLimitsTest {
     assertEquals(StreamRetryPolicy.defaults(), l.streamRetryPolicy());
     assertEquals(Duration.ofSeconds(7), l.startTimeout());
     assertEquals(2_048, l.maxToolResultChars());
+    assertEquals(Optional.of(Duration.ofMinutes(5)), l.maxToolTimeout());
+    assertEquals(Duration.ofMinutes(5), l.effectiveMaxToolTimeout());
   }
 
   @Test
@@ -61,6 +65,8 @@ final class SessionLimitsTest {
     assertEquals(StreamRetryPolicy.defaults(), d.streamRetryPolicy());
     assertEquals(Duration.ofSeconds(60), d.startTimeout());
     assertEquals(65_536, d.maxToolResultChars());
+    assertTrue(d.maxToolTimeout().isEmpty());
+    assertEquals(Duration.ofMinutes(2), d.effectiveMaxToolTimeout());
   }
 
   @Test
@@ -273,6 +279,7 @@ final class SessionLimitsTest {
             .withStartTimeout(Duration.ofSeconds(4))
             .withMaxContextTokens(75_000L)
             .withMaxToolResultChars(4_096)
+            .withMaxToolTimeout(Duration.ofMinutes(10))
             .build();
     assertEquals(original, original.toBuilder().build());
   }
@@ -294,7 +301,8 @@ final class SessionLimitsTest {
         maxContextTokens,
         StreamRetryPolicy.defaults(),
         fiveSec(),
-        MAX_TOOL_RESULT_CHARS);
+        MAX_TOOL_RESULT_CHARS,
+        Optional.empty());
   }
 
   private static Duration oneHour() {
@@ -326,7 +334,8 @@ final class SessionLimitsTest {
                     1_000L,
                     null,
                     fiveSec(),
-                    MAX_TOOL_RESULT_CHARS));
+                    MAX_TOOL_RESULT_CHARS,
+                    Optional.empty()));
     assertEquals("streamRetryPolicy must not be null", ex.getMessage());
   }
 
@@ -377,7 +386,8 @@ final class SessionLimitsTest {
                     1_000L,
                     StreamRetryPolicy.defaults(),
                     fiveSec(),
-                    1_023));
+                    1_023,
+                    Optional.empty()));
     assertEquals("maxToolResultChars must be at least 1024, got 1023", ex.getMessage());
   }
 
@@ -394,6 +404,80 @@ final class SessionLimitsTest {
     assertEquals(1_024, original.toBuilder().build().maxToolResultChars());
   }
 
+  // ── maxToolTimeout ────────────────────────────────────────────────────────
+
+  @Test
+  void maxToolTimeoutNullOptionalRejectedByConstructor() {
+    var ex =
+        assertThrows(
+            NullPointerException.class,
+            () ->
+                new SessionLimits(
+                    100,
+                    OptionalLong.empty(),
+                    oneHour(),
+                    twoMin(),
+                    fiveSec(),
+                    1_000L,
+                    StreamRetryPolicy.defaults(),
+                    fiveSec(),
+                    MAX_TOOL_RESULT_CHARS,
+                    null));
+    assertEquals("maxToolTimeout must not be null", ex.getMessage());
+  }
+
+  @Test
+  void maxToolTimeoutBuilderRejectsNullAndAllowsClearing() {
+    var b = SessionLimits.newBuilder();
+    assertEquals(
+        "maxToolTimeout must not be null",
+        assertThrows(NullPointerException.class, () -> b.withMaxToolTimeout((Duration) null))
+            .getMessage());
+    assertEquals(
+        "maxToolTimeout must not be null",
+        assertThrows(
+                NullPointerException.class, () -> b.withMaxToolTimeout((Optional<Duration>) null))
+            .getMessage());
+    var cleared =
+        SessionLimits.newBuilder()
+            .withToolTimeoutDefault(Duration.ofSeconds(30))
+            .withMaxToolTimeout(Duration.ofMinutes(5))
+            .withoutMaxToolTimeout()
+            .build();
+    assertTrue(cleared.maxToolTimeout().isEmpty());
+    assertEquals(Duration.ofSeconds(30), cleared.effectiveMaxToolTimeout());
+  }
+
+  @Test
+  void maxToolTimeoutZeroNegativeAndBelowDefaultRejected() {
+    var zero = SessionLimits.newBuilder().withMaxToolTimeout(Duration.ZERO);
+    assertEquals(
+        "maxToolTimeout must be strictly positive, got PT0S",
+        assertThrows(IllegalArgumentException.class, zero::build).getMessage());
+    var negative = SessionLimits.newBuilder().withMaxToolTimeout(Duration.ofSeconds(-1));
+    assertEquals(
+        "maxToolTimeout must be strictly positive, got PT-1S",
+        assertThrows(IllegalArgumentException.class, negative::build).getMessage());
+    var belowDefault =
+        SessionLimits.newBuilder()
+            .withToolTimeoutDefault(Duration.ofMinutes(2))
+            .withMaxToolTimeout(Duration.ofSeconds(30));
+    assertEquals(
+        "maxToolTimeout must be at least toolTimeoutDefault (PT2M), got PT30S",
+        assertThrows(IllegalArgumentException.class, belowDefault::build).getMessage());
+  }
+
+  @Test
+  void maxToolTimeoutEqualToDefaultAccepted() {
+    var limits =
+        SessionLimits.newBuilder()
+            .withToolTimeoutDefault(Duration.ofSeconds(45))
+            .withMaxToolTimeout(Duration.ofSeconds(45))
+            .build();
+    assertEquals(Optional.of(Duration.ofSeconds(45)), limits.maxToolTimeout());
+    assertEquals(Duration.ofSeconds(45), limits.effectiveMaxToolTimeout());
+  }
+
   // ── duration bound ────────────────────────────────────────────────────────
 
   private static final Duration LONGEST = Duration.ofNanos(Long.MAX_VALUE);
@@ -408,7 +492,11 @@ final class SessionLimitsTest {
             SessionLimits::toolTimeoutDefault),
         duration("stopGrace", SessionLimits.Builder::withStopGrace, SessionLimits::stopGrace),
         duration(
-            "startTimeout", SessionLimits.Builder::withStartTimeout, SessionLimits::startTimeout));
+            "startTimeout", SessionLimits.Builder::withStartTimeout, SessionLimits::startTimeout),
+        duration(
+            "maxToolTimeout",
+            SessionLimits.Builder::withMaxToolTimeout,
+            limits -> limits.maxToolTimeout().orElseThrow()));
   }
 
   private static Arguments duration(

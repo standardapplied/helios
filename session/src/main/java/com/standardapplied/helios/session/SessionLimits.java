@@ -8,6 +8,7 @@ import com.standardapplied.helios.core.common.CostEstimate;
 import com.standardapplied.helios.core.common.Validate;
 import java.time.Duration;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.OptionalLong;
 
 /**
@@ -18,11 +19,11 @@ import java.util.OptionalLong;
  * applies per call, per turn or per session, and {@code stopGrace} bounds both a run's end and the
  * session's close.
  *
- * <p>Nine orthogonal knobs — turns, dollars, wall-clock, per-tool timeout, stop grace, context
- * tokens, stream-retry policy, start timeout, tool result size — each mapping to a distinct
- * termination path, recovery, shutdown or history behaviour. Limits are immutable for the lifetime
- * of a session; runtime mutation would let a long-running session escape the contract its caller
- * saw at construction.
+ * <p>Ten orthogonal knobs — turns, dollars, wall-clock, default and maximum per-tool timeout, stop
+ * grace, context tokens, stream-retry policy, start timeout, tool result size — each mapping to a
+ * distinct termination path, recovery, shutdown or history behaviour. Limits are immutable for the
+ * lifetime of a session; runtime mutation would let a long-running session escape the contract its
+ * caller saw at construction.
  *
  * <p>Defaults track Helios production values:
  *
@@ -79,6 +80,11 @@ import java.util.OptionalLong;
  *       above the 50,000-byte stream cap of a bounded process, so one full stream is never cut. A
  *       longer result enters history as its start, a marker stating how much was cut, and its end;
  *       events, hooks and traces keep the whole redacted output.
+ *   <li>{@code maxToolTimeout}: unset — fail-safe ceiling on per-call timeouts requested by a tool
+ *       binding's timeout resolver (such as {@code Execute}'s {@code timeoutSeconds} argument).
+ *       When unset, {@link #effectiveMaxToolTimeout()} equals {@code toolTimeoutDefault}, so no
+ *       tool call can extend its own deadline beyond the default; when set, it must be at least
+ *       {@code toolTimeoutDefault} and caps any requested per-call timeout.
  * </ul>
  *
  * <p>Currency is integer micro-USD (Stripe-style fixed-precision). See {@link CostEstimate} for the
@@ -110,6 +116,10 @@ import java.util.OptionalLong;
  *     positive
  * @param maxToolResultChars the most characters of one tool result's text that enter history; at
  *     least 1,024
+ * @param maxToolTimeout optional ceiling on per-call timeouts requested by a tool binding's timeout
+ *     resolver; non-null, and when present must be strictly positive, at most {@code
+ *     Long.MAX_VALUE} nanoseconds, and at least {@code toolTimeoutDefault}. When empty, {@link
+ *     #effectiveMaxToolTimeout()} returns {@code toolTimeoutDefault}
  */
 public record SessionLimits(
     int maxTurns,
@@ -120,7 +130,8 @@ public record SessionLimits(
     long maxContextTokens,
     StreamRetryPolicy streamRetryPolicy,
     Duration startTimeout,
-    int maxToolResultChars) {
+    int maxToolResultChars,
+    Optional<Duration> maxToolTimeout) {
 
   private static final Duration MAX_DURATION = Duration.ofNanos(Long.MAX_VALUE);
   private static final int MIN_TOOL_RESULT_CHARS = 1_024;
@@ -135,7 +146,8 @@ public record SessionLimits(
           0L,
           StreamRetryPolicy.defaults(),
           Duration.ofSeconds(60),
-          65_536);
+          65_536,
+          Optional.empty());
 
   /**
    * Canonical constructor.
@@ -169,6 +181,28 @@ public record SessionLimits(
               + ", got "
               + maxToolResultChars);
     }
+    Objects.requireNonNull(maxToolTimeout, "maxToolTimeout must not be null");
+    if (maxToolTimeout.isPresent()) {
+      var max = maxToolTimeout.orElseThrow();
+      requirePositiveNanos("maxToolTimeout", max);
+      if (max.compareTo(toolTimeoutDefault) < 0) {
+        throw new IllegalArgumentException(
+            "maxToolTimeout must be at least toolTimeoutDefault ("
+                + toolTimeoutDefault
+                + "), got "
+                + max);
+      }
+    }
+  }
+
+  /**
+   * The upper bound on any tool call's per-call timeout: {@link #maxToolTimeout()} when set, or
+   * {@link #toolTimeoutDefault()} when unset.
+   *
+   * @return strictly positive duration, always at least {@link #toolTimeoutDefault()}
+   */
+  public Duration effectiveMaxToolTimeout() {
+    return maxToolTimeout.orElse(toolTimeoutDefault);
   }
 
   private static void requirePositiveNanos(String name, Duration value) {
@@ -213,7 +247,8 @@ public record SessionLimits(
         .withMaxContextTokens(maxContextTokens)
         .withStreamRetryPolicy(streamRetryPolicy)
         .withStartTimeout(startTimeout)
-        .withMaxToolResultChars(maxToolResultChars);
+        .withMaxToolResultChars(maxToolResultChars)
+        .withMaxToolTimeout(maxToolTimeout);
   }
 
   /** Mutable builder for {@link SessionLimits}. */
@@ -228,6 +263,7 @@ public record SessionLimits(
     private StreamRetryPolicy streamRetryPolicy = DEFAULTS.streamRetryPolicy;
     private Duration startTimeout = DEFAULTS.startTimeout;
     private int maxToolResultChars = DEFAULTS.maxToolResultChars;
+    private Optional<Duration> maxToolTimeout = DEFAULTS.maxToolTimeout;
 
     private Builder() {}
 
@@ -375,12 +411,54 @@ public record SessionLimits(
     }
 
     /**
+     * Set the upper bound on per-call timeouts requested by a tool binding's timeout resolver (such
+     * as {@code Execute}'s {@code timeoutSeconds} argument). Checked by {@link #build()}: must be
+     * strictly positive, at most {@code Long.MAX_VALUE} nanoseconds, and at least {@link
+     * #withToolTimeoutDefault(Duration)}.
+     *
+     * @param maxToolTimeout non-null upper bound
+     * @return this builder
+     * @throws NullPointerException if {@code maxToolTimeout} is null
+     */
+    public Builder withMaxToolTimeout(Duration maxToolTimeout) {
+      this.maxToolTimeout =
+          Optional.of(Objects.requireNonNull(maxToolTimeout, "maxToolTimeout must not be null"));
+      return this;
+    }
+
+    /**
+     * Set or clear the upper bound on per-call timeouts via an {@code Optional}. Useful for {@link
+     * #toBuilder()} round-trips.
+     *
+     * @param maxToolTimeout non-null optional
+     * @return this builder
+     * @throws NullPointerException if {@code maxToolTimeout} is null
+     */
+    public Builder withMaxToolTimeout(Optional<Duration> maxToolTimeout) {
+      this.maxToolTimeout =
+          Objects.requireNonNull(maxToolTimeout, "maxToolTimeout must not be null");
+      return this;
+    }
+
+    /**
+     * Clear any {@code maxToolTimeout} ceiling set before, restoring the fail-safe default where
+     * {@link SessionLimits#effectiveMaxToolTimeout()} equals {@link
+     * SessionLimits#toolTimeoutDefault()}.
+     *
+     * @return this builder
+     */
+    public Builder withoutMaxToolTimeout() {
+      this.maxToolTimeout = Optional.empty();
+      return this;
+    }
+
+    /**
      * Builds the immutable record, validating every value set; a builder that was never changed
      * builds limits equal to {@link #defaults()}.
      *
      * @return the limits
-     * @throws NullPointerException if a duration, the budget optional or the stream-retry policy is
-     *     null
+     * @throws NullPointerException if a duration, the budget optional, the max-tool-timeout
+     *     optional or the stream-retry policy is null
      * @throws IllegalArgumentException if a value breaks the contract its component states on
      *     {@link SessionLimits}
      */
@@ -394,7 +472,8 @@ public record SessionLimits(
           maxContextTokens,
           streamRetryPolicy,
           startTimeout,
-          maxToolResultChars);
+          maxToolResultChars,
+          maxToolTimeout);
     }
   }
 }

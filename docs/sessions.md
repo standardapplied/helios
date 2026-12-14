@@ -117,7 +117,8 @@ Each limit has its own terminal, and the next `send` starts a new run with fresh
 | `withMaxTurns(int)` | turns per run, then `ErrorMaxTurns` | 100 |
 | `withMaxBudgetMicroUsd(long)` | spend per run, then `ErrorMaxBudgetUsd` | unset |
 | `withMaxWallClock(Duration)` | a run's time, then `ErrorMaxWallClock` | 1 h |
-| `withToolTimeoutDefault(Duration)` | one tool call | 2 min |
+| `withToolTimeoutDefault(Duration)` | default timeout for one tool call | 2 min |
+| `withMaxToolTimeout(Duration)` | ceiling on per-call timeouts requested by a tool binding's timeout resolver (such as `Execute`'s `timeoutSeconds`); unset caps at `toolTimeoutDefault` | unset |
 | `withStopGrace(Duration)` | how long anything the session cancels is given to stop | 5 s |
 | `withMaxContextTokens(long)` | the compaction trigger; `0` is the model's window minus an output reserve of 20,000 tokens or a quarter of the window, whichever is smaller | 0 |
 | `withStreamRetryPolicy(StreamRetryPolicy)` | retries of a turn that failed with a `TransientStreamException`, then `ErrorTransientStream` | 3 attempts in all, back-off from 1 s, ×4, capped at 30 s, ±25 % jitter |
@@ -138,6 +139,37 @@ the first block stays shared. The skills catalog stays in the first message, and
 without a system prompt fails `build()`. Neither is stored. Caching is best effort and never
 guaranteed: it depends on the provider, on the prompt meeting the provider's minimum cacheable
 size and on the cache lifetime; Helios only orders and marks the text.
+
+**Turn meter and tool output spillover.** Two opt-in loop hooks keep long tool-driven runs
+self-aware without breaking prompt caching or losing truncated output:
+
+- `withMeter(TurnMeter)` appends one short line to the final tool-result message of each tool
+  round in history — after `maxToolResultChars` truncation, so it is never cut, and without
+  altering `QueryEvent.ToolResult` or `PostToolUse` hooks. Because it rides the tail of the latest
+  tool result rather than mutating the system prompt, the cached prefix stays byte-identical across
+  turns. Defaults to `TurnMeter.disabled()`; `TurnMeter.standard()` reports turn progress,
+  estimated context fill, cumulative token usage (including cache reads), optional cost/budget and
+  elapsed wall clock.
+- `withToolOutputSpillover(ToolOutputSpillover)` persists oversized tool outputs (longer than
+  `SessionLimits.maxToolResultChars()`) *after* `SecretRegistry` redaction and appends
+  `; full output: <ref>` to the middle-truncation marker so the model can inspect specific slices
+  on demand. Defaults to `ToolOutputSpillover.disabled()`; `ToolOutputSpillover.toDirectory(dir)`
+  (and `toDirectory(dir, referencePrefix)` for container/mount paths) writes owner-only (`0600`)
+  UTF-8 files with `CREATE_NEW`.
+
+<!-- snippet: QuickStarts#meterAndSpillover -->
+```java
+var options =
+    SessionPresets.workspace(model, repo)
+        .withLimits(
+            SessionLimits.newBuilder()
+                .withToolTimeoutDefault(Duration.ofMinutes(2))
+                .withMaxToolTimeout(Duration.ofMinutes(10))
+                .build())
+        .withMeter(TurnMeter.standard())
+        .withToolOutputSpillover(ToolOutputSpillover.toDirectory(spillDir))
+        .build();
+```
 
 ## Typed answers
 

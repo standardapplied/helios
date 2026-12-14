@@ -79,7 +79,8 @@ final class PathToolSessions {
         read.category(),
         read.permissionKeyExtractor(),
         read.visibility(),
-        read.pathArgument());
+        read.pathArgument(),
+        read.timeoutResolver());
   }
 
   /** Options of a session holding the path tools and memory under {@code permission}. */

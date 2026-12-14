@@ -2,13 +2,14 @@
 
 package com.standardapplied.helios.session.loop;
 
-import com.standardapplied.helios.core.common.Strings;
-import com.standardapplied.helios.core.model.Message;
+import com.standardapplied.helios.core.context.TokenCounter;
 import com.standardapplied.helios.core.model.ToolCall;
 import com.standardapplied.helios.core.tool.ToolOutcome;
 import com.standardapplied.helios.core.tool.ToolResult;
 import com.standardapplied.helios.session.QueryEvent;
 import com.standardapplied.helios.session.SessionLimits;
+import com.standardapplied.helios.session.ToolOutputSpillover;
+import com.standardapplied.helios.session.TurnMeter;
 import com.standardapplied.helios.session.hooks.HookOutcome;
 import com.standardapplied.helios.session.hooks.HookPhase;
 import com.standardapplied.helios.session.permissions.Permission;
@@ -76,11 +77,31 @@ final class ToolRound {
   private final LoopCollaborators collaborators;
   private final EventEmitter emitter;
   private final HookEffects effects;
+  private final ToolResultHistory resultHistory;
 
   ToolRound(LoopCollaborators collaborators, EventEmitter emitter, HookEffects effects) {
+    this(
+        collaborators,
+        emitter,
+        effects,
+        new ToolResultHistory(
+            collaborators,
+            TokenCounter.charBased(),
+            0,
+            false,
+            TurnMeter.disabled(),
+            ToolOutputSpillover.disabled()));
+  }
+
+  ToolRound(
+      LoopCollaborators collaborators,
+      EventEmitter emitter,
+      HookEffects effects,
+      ToolResultHistory resultHistory) {
     this.collaborators = collaborators;
     this.emitter = emitter;
     this.effects = effects;
+    this.resultHistory = resultHistory;
   }
 
   /**
@@ -89,15 +110,16 @@ final class ToolRound {
    * @return {@code true} if a hook terminated the session mid-round
    */
   boolean run(SessionState state, List<ToolCall> toolCalls, SessionLimits limits) {
-    for (var call : toolCalls) {
-      if (runOne(state, call, limits)) {
+    for (var i = 0; i < toolCalls.size(); i++) {
+      var isLast = i == toolCalls.size() - 1;
+      if (runOne(state, toolCalls.get(i), limits, isLast)) {
         return true;
       }
     }
     return false;
   }
 
-  private boolean runOne(SessionState state, ToolCall call, SessionLimits limits) {
+  private boolean runOne(SessionState state, ToolCall call, SessionLimits limits, boolean isLast) {
     var chain = collaborators.hooks().firePreToolUse(call, collaborators.hookContext(state));
     emitMutations(state, call, chain.mutations());
     var finalCall = chain.call();
@@ -109,7 +131,7 @@ final class ToolRound {
       }
       case HookOutcome.Block block -> {
         emitter.emitHookFired(state, hookName, HookPhase.PRE_TOOL_USE, block);
-        yield complete(state, block(state, finalCall, hookName, block.reason()), limits);
+        yield complete(state, block(state, finalCall, hookName, block.reason()), limits, isLast);
       }
       case HookOutcome.Inject inject -> {
         effects.inject(state, hookName, HookPhase.PRE_TOOL_USE, inject);
@@ -120,10 +142,11 @@ final class ToolRound {
                 ToolResult.rejected(hookName, "hook injected a user message"),
                 Map.of(),
                 ToolAuthorization.NOTHING_WITHHELD),
-            limits);
+            limits,
+            isLast);
       }
       case HookOutcome.Continue _, HookOutcome.MutateArgs _ ->
-          complete(state, authorize(state, finalCall), limits);
+          complete(state, authorize(state, finalCall), limits, isLast);
     };
   }
 
@@ -233,6 +256,7 @@ final class ToolRound {
               planned.call(),
               state.cancellation(),
               limits.toolTimeoutDefault(),
+              limits.effectiveMaxToolTimeout(),
               limits.stopGrace(),
               planned.withheld());
     } catch (RuntimeException e) {
@@ -259,7 +283,8 @@ final class ToolRound {
    * Run the planned call, or take its substitute, emit its redacted result and apply the {@code
    * PostToolUse} hooks to it; returns {@code true} when a hook stopped the session.
    */
-  private boolean complete(SessionState state, PlannedCall planned, SessionLimits limits) {
+  private boolean complete(
+      SessionState state, PlannedCall planned, SessionLimits limits, boolean isLast) {
     var call = planned.call();
     var raw =
         planned.substitute() == null
@@ -277,13 +302,13 @@ final class ToolRound {
           effects.inject(state, hookName, HookPhase.POST_TOOL_USE, inject);
       case HookOutcome.Stop stop -> {
         emitter.emitHookFired(state, hookName, HookPhase.POST_TOOL_USE, stop);
-        append(state, call, result, limits);
+        resultHistory.append(state, call, result, limits, false);
         state.setTerminal(StopClassifier.success(state, stop.result()));
         return true;
       }
       case HookOutcome.Continue _ -> {}
     }
-    append(state, call, kept, limits);
+    resultHistory.append(state, call, kept, limits, isLast);
     return false;
   }
 
@@ -295,35 +320,5 @@ final class ToolRound {
       HookOutcome.MutateResult mutate) {
     emitter.emitHookFired(state, hookName, HookPhase.POST_TOOL_USE, mutate);
     return emitRedacted(state, call, result.withOutput(mutate.output()), Map.of());
-  }
-
-  /**
-   * Append a tool result to history, plus any multimodal attachments the tool returned. The text
-   * goes on the standard tool-result message, its middle cut to the session's limit: the end of a
-   * result is often what says why it failed, as {@code Execute} writes stderr after stdout.
-   * Attachments are not cut; they ride a follow-up user message so every provider's existing {@code
-   * Message.user(text, inlineFiles)} plumbing handles wire encoding uniformly — no per-provider
-   * {@code tool_result} multimodal wiring required.
-   *
-   * <p>The follow-up text names what was attached so the model has a textual handle in conversation
-   * history even without re-reading the binary content on every subsequent turn. Empty-attachments
-   * results emit only the tool-result message — the synthetic user message is skipped to keep the
-   * conversation shape unchanged when no multimodal payload exists.
-   */
-  private static void append(
-      SessionState state, ToolCall call, ToolResult result, SessionLimits limits) {
-    var max = limits.maxToolResultChars();
-    var note = "\n[output truncated: %d chars cut; the tool result limit is " + max + " chars]\n";
-    var output = Strings.truncatedMiddle(result.output(), max, note);
-    state.history().append(Message.tool(call.id(), call.name(), output));
-    if (result.hasAttachments()) {
-      var text =
-          "[tool '"
-              + call.name()
-              + "' returned "
-              + result.attachments().size()
-              + " attachment(s) for inspection]";
-      state.history().append(Message.user(text, result.attachments()));
-    }
   }
 }

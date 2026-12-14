@@ -20,6 +20,8 @@ import com.standardapplied.helios.session.Skill;
 import com.standardapplied.helios.session.StructuredResult;
 import com.standardapplied.helios.session.Subagent;
 import com.standardapplied.helios.session.SummarizingCompactor;
+import com.standardapplied.helios.session.ToolOutputSpillover;
+import com.standardapplied.helios.session.TurnMeter;
 import com.standardapplied.helios.session.UserMessage;
 import com.standardapplied.helios.session.hooks.HookOutcome;
 import com.standardapplied.helios.session.hooks.PreToolUseHook;
@@ -276,5 +278,18 @@ final class QuickStarts {
             SessionPresets.workspace(model, repo)
                 .withContextCompactor(ContextCompactor.disabled())
                 .build());
+  }
+
+  static void meterAndSpillover(Model model, Path repo, Path spillDir) {
+    var options =
+        SessionPresets.workspace(model, repo)
+            .withLimits(
+                SessionLimits.newBuilder()
+                    .withToolTimeoutDefault(Duration.ofMinutes(2))
+                    .withMaxToolTimeout(Duration.ofMinutes(10))
+                    .build())
+            .withMeter(TurnMeter.standard())
+            .withToolOutputSpillover(ToolOutputSpillover.toDirectory(spillDir))
+            .build();
   }
 }

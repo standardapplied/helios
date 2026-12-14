@@ -5,6 +5,7 @@
 package com.standardapplied.helios.session.execution;
 
 import com.standardapplied.helios.core.common.Result;
+import com.standardapplied.helios.core.process.BoundedProcess;
 import com.standardapplied.helios.core.tool.ParameterType;
 import com.standardapplied.helios.core.tool.Tool;
 import com.standardapplied.helios.core.tool.ToolContext;
@@ -14,10 +15,12 @@ import com.standardapplied.helios.session.tools.ToolArgs;
 import com.standardapplied.helios.session.tools.ToolBinding;
 import com.standardapplied.helios.session.tools.ToolCategory;
 import com.standardapplied.helios.session.tools.ToolPermissionKey;
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.stream.Collectors;
 
@@ -36,10 +39,13 @@ import java.util.stream.Collectors;
  *       for {@code python3 -c}.
  *   <li>{@code args} (optional, array of strings) — positional script arguments.
  *   <li>{@code workingDirectory} (optional, string) — absolute path for the child's working
- *       directory. When absent, the provider supplies a per-call temp directory.
+ *       directory. When absent, the provider uses its configured default working directory or a
+ *       per-call temp directory.
  *   <li>{@code timeoutSeconds} (optional, integer) — wall-clock budget for the invocation. When
  *       absent, defaults to the tool call's deadline ({@code SessionLimits.toolTimeoutDefault()}).
- *       The provider may further clamp it to its maximum.
+ *       When present, the dispatcher resolves it against {@code
+ *       SessionLimits.effectiveMaxToolTimeout()} and the provider may further clamp it to its own
+ *       maximum.
  *   <li>{@code environment} (optional, object of string→string) — env vars injected into the child.
  *       Cannot leak the JVM environment because the provider clears it before injecting.
  *   <li>{@code stdin} (optional, string) — stdin content to feed the child.
@@ -73,6 +79,8 @@ public final class ExecuteTool {
 
   private static final List<String> EXTRAS =
       List.of("args", "environment", "stdin", "workingDirectory");
+
+  static final Duration REAP_HEADROOM = BoundedProcess.GRACE.multipliedBy(2).plusSeconds(1);
 
   private ExecuteTool() {}
 
@@ -156,7 +164,15 @@ public final class ExecuteTool {
     return ToolBinding.newBuilder(tool)
         .withCategory(ToolCategory.EXECUTION)
         .withPermissionKeyExtractor(ExecuteTool::permissionKey)
+        .withTimeoutResolver(ExecuteTool::requestedTimeout)
         .build();
+  }
+
+  static Optional<Duration> requestedTimeout(Map<String, Object> args) {
+    var seconds = ToolArgs.intArg(args, "timeoutSeconds", 0);
+    return seconds > 0
+        ? Optional.of(Duration.ofSeconds(seconds).plus(REAP_HEADROOM))
+        : Optional.empty();
   }
 
   static ToolPermissionKey permissionKey(Map<String, Object> args) {

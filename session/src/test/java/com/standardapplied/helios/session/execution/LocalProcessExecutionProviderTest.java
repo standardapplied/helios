@@ -7,6 +7,7 @@ package com.standardapplied.helios.session.execution;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -516,6 +517,62 @@ final class LocalProcessExecutionProviderTest {
               .build();
       var r = run(provider, req);
       assertEquals(e.getValue(), r.stdout());
+    }
+  }
+
+  @Test
+  void defaultWorkingDirectoryIsUsedWhenRequestOmitsItAndOverriddenPerCall(@TempDir Path tempDir)
+      throws Exception {
+    assumeBashAvailable();
+    var defaultDir = Files.createDirectory(tempDir.resolve("default-cwd")).toRealPath();
+    var overrideDir = Files.createDirectory(tempDir.resolve("override-cwd")).toRealPath();
+    try (var provider =
+        LocalProcessExecutionProvider.newBuilder()
+            .withRuntime(Runtime.BASH, LocalProcessExecutionProvider.RuntimeHandler.dashC("bash"))
+            .withWorkingDirectory(defaultDir)
+            .withShutdownHook(false)
+            .build()) {
+      var first =
+          run(
+              provider,
+              ExecutionRequest.newBuilder()
+                  .withRuntime(Runtime.BASH)
+                  .withScript("pwd && echo persisted > marker.txt")
+                  .build());
+      assertEquals(0, first.exitCode(), first.stderr());
+      assertEquals(defaultDir.toString(), first.stdout().strip());
+      assertEquals("persisted\n", Files.readString(defaultDir.resolve("marker.txt")));
+
+      var second =
+          run(
+              provider,
+              ExecutionRequest.newBuilder()
+                  .withRuntime(Runtime.BASH)
+                  .withScript("pwd")
+                  .withWorkingDirectory(overrideDir)
+                  .build());
+      assertEquals(0, second.exitCode(), second.stderr());
+      assertEquals(overrideDir.toString(), second.stdout().strip());
+    }
+  }
+
+  @Test
+  void nullDefaultWorkingDirectoryRestoresPerCallTempDir(@TempDir Path tempDir) throws Exception {
+    assumeBashAvailable();
+    var configured = tempDir.toRealPath();
+    try (var provider =
+        LocalProcessExecutionProvider.newBuilder()
+            .withRuntime(Runtime.BASH, LocalProcessExecutionProvider.RuntimeHandler.dashC("bash"))
+            .withWorkingDirectory(configured)
+            .withWorkingDirectory(null)
+            .withShutdownHook(false)
+            .build()) {
+      var result =
+          run(
+              provider,
+              ExecutionRequest.newBuilder().withRuntime(Runtime.BASH).withScript("pwd").build());
+      assertEquals(0, result.exitCode(), result.stderr());
+      assertNotEquals(configured.toString(), result.stdout().strip());
     }
   }
 

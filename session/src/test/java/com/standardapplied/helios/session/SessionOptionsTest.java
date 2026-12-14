@@ -124,7 +124,9 @@ final class SessionOptionsTest {
         "agentName",
         "traceDetail",
         "traceAttributes",
-        "skills"
+        "skills",
+        "turnMeter",
+        "toolOutputSpillover"
       })
   void canonicalConstructorRejectsANullComponent(String component) {
     var ex = assertThrows(NullPointerException.class, () -> canonical(component, null));
@@ -880,5 +882,40 @@ final class SessionOptionsTest {
         assertThrows(NullPointerException.class, () -> builder.withSkill(null)).getMessage());
     assertThrows(NullPointerException.class, () -> builder.withSkills(withNull));
     assertThrows(NullPointerException.class, () -> canonical("skills", withNull));
+  }
+
+  // ── turn meter & tool output spillover ────────────────────────────────────
+
+  @Test
+  void meterAndSpilloverDefaultToDisabledAndSurviveToBuilder() {
+    var defaults = SessionOptions.newBuilder().withModel(stubModel()).build();
+    assertSame(TurnMeter.disabled(), defaults.turnMeter());
+    assertSame(ToolOutputSpillover.disabled(), defaults.toolOutputSpillover());
+
+    TurnMeter customMeter = snapshot -> "m";
+    ToolOutputSpillover customSpill = (ctx, text) -> Optional.of("/spill/1.txt");
+    var opts =
+        SessionOptions.newBuilder()
+            .withModel(stubModel())
+            .withMeter(customMeter)
+            .withToolOutputSpillover(customSpill)
+            .build();
+    assertSame(customMeter, opts.turnMeter());
+    assertSame(customSpill, opts.toolOutputSpillover());
+    var roundTripped = opts.toBuilder().build();
+    assertSame(customMeter, roundTripped.turnMeter());
+    assertSame(customSpill, roundTripped.toolOutputSpillover());
+  }
+
+  @Test
+  void meterAndSpilloverSettersRejectNull() {
+    var builder = SessionOptions.newBuilder();
+    assertEquals(
+        "turnMeter must not be null",
+        assertThrows(NullPointerException.class, () -> builder.withMeter(null)).getMessage());
+    assertEquals(
+        "toolOutputSpillover must not be null",
+        assertThrows(NullPointerException.class, () -> builder.withToolOutputSpillover(null))
+            .getMessage());
   }
 }
