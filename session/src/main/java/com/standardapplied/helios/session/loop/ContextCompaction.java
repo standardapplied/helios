@@ -137,8 +137,17 @@ final class ContextCompaction {
    * SessionLimits.Builder#withMaxContextTokens(long)}.
    */
   long effectiveMaxContextTokens(SessionLimits limits) {
+    return effectiveMaxContextTokens(limits, turnRunner.modelContextWindow());
+  }
+
+  /**
+   * Pure version of {@link #effectiveMaxContextTokens(SessionLimits)} shared with {@link
+   * ToolResultHistory} so the turn meter reports the exact same context ceiling that triggers
+   * compaction.
+   */
+  static long effectiveMaxContextTokens(SessionLimits limits, int modelContextWindow) {
     var userCap = limits.maxContextTokens();
-    var modelWindow = (long) turnRunner.modelContextWindow();
+    var modelWindow = (long) modelContextWindow;
     if (modelWindow <= 0L) {
       return userCap > 0L ? userCap : AUTO_FALLBACK_MAX_CONTEXT_TOKENS;
     }

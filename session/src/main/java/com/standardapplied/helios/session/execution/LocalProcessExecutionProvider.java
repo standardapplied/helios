@@ -14,6 +14,7 @@ import com.standardapplied.helios.core.tool.SessionContext;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -46,8 +47,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *       visible.
  *   <li><b>Stdin closed (or fed once and closed).</b> No interactive surprises.
  *   <li><b>Per-call temp cwd by default.</b> If the request omits {@link
- *       ExecutionRequest#workingDirectory()}, a fresh temp directory is created and deleted after
- *       the invocation.
+ *       ExecutionRequest#workingDirectory()}, the provider runs in its {@link
+ *       Builder#withWorkingDirectory(Path) default working directory} when set, or creates a fresh
+ *       temp directory and deletes it after the invocation.
  *   <li><b>Output is redacted by the session.</b> Stdout and stderr are returned raw and the
  *       session redacts the {@code Execute} tool's output against its secret registry. A stream cut
  *       at the output cap loses the start of a secret registered there that the cut went through,
@@ -101,6 +103,7 @@ public final class LocalProcessExecutionProvider implements ExecutionProvider, A
   private final Map<Runtime, RuntimeHandler> handlers;
   private final Duration maxTimeout;
   private final String path;
+  private final Path defaultWorkingDirectory;
   private final int maxOutputBytes;
   private final Semaphore concurrency;
   private final InflightProcesses inflight;
@@ -108,6 +111,7 @@ public final class LocalProcessExecutionProvider implements ExecutionProvider, A
   private LocalProcessExecutionProvider(Builder b) {
     this.handlers = Collections.unmodifiableMap(new EnumMap<>(b.handlers));
     this.path = b.path != null ? b.path : DEFAULT_PATH;
+    this.defaultWorkingDirectory = b.workingDirectory;
     this.maxOutputBytes = b.maxOutputBytes;
     this.concurrency = new Semaphore(b.maxConcurrent);
     this.maxTimeout = b.maxTimeout;
@@ -216,10 +220,12 @@ public final class LocalProcessExecutionProvider implements ExecutionProvider, A
     var environment = new LinkedHashMap<String, String>();
     environment.put("PATH", path);
     environment.putAll(request.environment());
+    var workingDirectory =
+        request.workingDirectory() != null ? request.workingDirectory() : defaultWorkingDirectory;
     try (var process =
         BoundedProcess.newBuilder(handler.buildArgv(request))
             .withEnvironment(environment)
-            .withWorkingDirectory(request.workingDirectory())
+            .withWorkingDirectory(workingDirectory)
             .withTempDirectoryPrefix("helios-exec-")
             .withTimeout(timeout)
             .withMaxOutputBytes(maxOutputBytes)
@@ -383,6 +389,7 @@ public final class LocalProcessExecutionProvider implements ExecutionProvider, A
 
     private final Map<Runtime, RuntimeHandler> handlers = new EnumMap<>(Runtime.class);
     private String path;
+    private Path workingDirectory;
     private int maxOutputBytes = DEFAULT_MAX_OUTPUT_BYTES;
     private int maxConcurrent = DEFAULT_MAX_CONCURRENT;
     private Duration maxTimeout = DEFAULT_MAX_TIMEOUT;
@@ -416,6 +423,21 @@ public final class LocalProcessExecutionProvider implements ExecutionProvider, A
      */
     public Builder withPath(String path) {
       this.path = Validate.notBlank("path", path);
+      return this;
+    }
+
+    /**
+     * Default working directory for invocations whose {@link ExecutionRequest#workingDirectory()}
+     * is {@code null}. Unlike the per-call temporary directory, this directory outlives the
+     * invocation. A non-null {@link ExecutionRequest#workingDirectory()} still overrides this
+     * default for that call. Passing {@code null} restores the per-call temporary directory
+     * default.
+     *
+     * @param workingDirectory nullable default working directory
+     * @return this builder
+     */
+    public Builder withWorkingDirectory(Path workingDirectory) {
+      this.workingDirectory = workingDirectory;
       return this;
     }
 

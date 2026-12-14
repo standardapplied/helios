@@ -36,7 +36,14 @@ A tool reaches a session as a `ToolBinding`: `withTool(ToolBinding.newBuilder(to
 The category (`READ`, `WRITE`, `EXECUTION`, `NETWORK` or `CONTROL`) sets the permission default.
 The session runs each tool call once and never retries one: `ToolDispatch` runs the tool on a
 virtual thread bounded by the per-call timeout (`SessionLimits.toolTimeoutDefault`), and turns an
-unknown tool, a timeout or a thrown exception into a failed result the model sees. A call naming
+unknown tool, a timeout or a thrown exception into a failed result the model sees. A binding that
+accepts a per-call timeout argument can register `withTimeoutResolver(args -> Optional<Duration>)`
+on `ToolBinding.Builder`; `ToolDispatch` clamps any requested timeout to
+`SessionLimits.effectiveMaxToolTimeout()` (which defaults to `toolTimeoutDefault` unless
+`withMaxToolTimeout` raises the ceiling). The built-in `Execute` tool wires its `timeoutSeconds`
+argument this way, and `LocalProcessExecutionProvider.Builder.withWorkingDirectory(Path)` sets a
+persistent default working directory when a call omits `workingDirectory` (per-call
+`ExecutionRequest.workingDirectory()` still overrides it). A call naming
 no registered tool, usually a misspelling or a wrong case, is answered `tool not found: <name>`,
 followed by `; did you mean: <a>, <b>?` when tools offered on that turn are close to the name: up
 to three, nearest first, within a case-insensitive edit distance of 2 or a third of the name's

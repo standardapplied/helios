@@ -7,6 +7,7 @@ package com.standardapplied.helios.session.tools;
 import com.standardapplied.helios.core.common.Validate;
 import com.standardapplied.helios.core.model.ToolCall;
 import com.standardapplied.helios.core.tool.Tool;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -41,13 +42,16 @@ import java.util.function.Predicate;
  * @param visibility predicate deciding whether the tool is advertised to the model for a given
  *     turn; non-null
  * @param pathArgument the argument naming the path the tool touches, if any; non-null
+ * @param timeoutResolver function from a call's arguments to an optional per-call timeout override,
+ *     clamped by the dispatcher to {@code SessionLimits.effectiveMaxToolTimeout()}; non-null
  */
 public record ToolBinding(
     Tool tool,
     ToolCategory category,
     Function<Map<String, Object>, ToolPermissionKey> permissionKeyExtractor,
     Predicate<ToolVisibilityContext> visibility,
-    Optional<PathArgument> pathArgument) {
+    Optional<PathArgument> pathArgument,
+    Function<Map<String, Object>, Optional<Duration>> timeoutResolver) {
 
   /**
    * Canonical constructor.
@@ -60,6 +64,7 @@ public record ToolBinding(
     Objects.requireNonNull(permissionKeyExtractor, "permissionKeyExtractor must not be null");
     Objects.requireNonNull(visibility, "visibility must not be null");
     Objects.requireNonNull(pathArgument, "pathArgument must not be null");
+    Objects.requireNonNull(timeoutResolver, "timeoutResolver must not be null");
   }
 
   /**
@@ -103,6 +108,25 @@ public record ToolBinding(
   public boolean visible(ToolVisibilityContext ctx) {
     Objects.requireNonNull(ctx, "ctx must not be null");
     return visibility.test(ctx);
+  }
+
+  /**
+   * Resolve a per-call timeout requested by {@code call}'s arguments, if any. The dispatcher clamps
+   * a present duration to {@code SessionLimits.effectiveMaxToolTimeout()} rather than the default
+   * {@code SessionLimits.toolTimeoutDefault()}.
+   *
+   * @param call the call as it will run; non-null
+   * @return the requested timeout, or empty to use the session's default per-tool timeout
+   * @throws NullPointerException if {@code call} is null or the resolver returns null
+   * @throws IllegalArgumentException if the resolver returns a non-positive duration
+   */
+  public Optional<Duration> resolveTimeout(ToolCall call) {
+    Objects.requireNonNull(call, "call must not be null");
+    var resolved =
+        Objects.requireNonNull(
+            timeoutResolver.apply(call.arguments()), "timeoutResolver returned null");
+    resolved.ifPresent(duration -> Validate.positiveDuration("timeout", duration));
+    return resolved;
   }
 
   /**
@@ -220,6 +244,8 @@ public record ToolBinding(
     private Function<Map<String, Object>, ToolPermissionKey> permissionKeyExtractor;
     private Predicate<ToolVisibilityContext> visibility = ctx -> true;
     private Optional<PathArgument> pathArgument = Optional.empty();
+    private Function<Map<String, Object>, Optional<Duration>> timeoutResolver =
+        args -> Optional.empty();
 
     private Builder(Tool tool) {
       this.tool = Objects.requireNonNull(tool, "tool must not be null");
@@ -281,6 +307,23 @@ public record ToolBinding(
     }
 
     /**
+     * Set the function resolving an optional per-call timeout from a call's arguments. Defaults to
+     * returning {@link Optional#empty()} so every call uses {@code
+     * SessionLimits.toolTimeoutDefault()}. Any present duration returned by the resolver is clamped
+     * by the dispatcher to {@code SessionLimits.effectiveMaxToolTimeout()}.
+     *
+     * @param timeoutResolver non-null function returning a non-null optional of a positive duration
+     * @return this builder
+     * @throws NullPointerException if {@code timeoutResolver} is null
+     */
+    public Builder withTimeoutResolver(
+        Function<Map<String, Object>, Optional<Duration>> timeoutResolver) {
+      this.timeoutResolver =
+          Objects.requireNonNull(timeoutResolver, "timeoutResolver must not be null");
+      return this;
+    }
+
+    /**
      * Build the immutable binding.
      *
      * @return the binding
@@ -291,7 +334,7 @@ public record ToolBinding(
         throw new IllegalStateException("category is required");
       }
       var extractor = permissionKeyExtractor == null ? defaultExtractor() : permissionKeyExtractor;
-      return new ToolBinding(tool, category, extractor, visibility, pathArgument);
+      return new ToolBinding(tool, category, extractor, visibility, pathArgument, timeoutResolver);
     }
 
     private Function<Map<String, Object>, ToolPermissionKey> defaultExtractor() {

@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.standardapplied.helios.core.model.CancellationToken;
+import com.standardapplied.helios.core.model.ToolCall;
 import com.standardapplied.helios.core.tool.SessionContext;
 import com.standardapplied.helios.core.tool.ToolContext;
 import com.standardapplied.helios.session.tools.ToolCategory;
@@ -20,6 +21,7 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.stream.Stream;
@@ -587,5 +589,26 @@ final class ExecuteToolTest {
     assertEquals(Duration.ofSeconds(5), request.timeout());
     assertEquals(Map.of(), request.environment());
     assertTrue(request.stdin().isEmpty());
+  }
+
+  @Test
+  void bindingTimeoutResolverReadsPositiveTimeoutSecondsAndIgnoresInvalidValues() {
+    var binding = ExecuteTool.binding(new RecordingProvider(ok("")));
+    assertEquals(
+        Optional.of(Duration.ofSeconds(300).plus(ExecuteTool.REAP_HEADROOM)),
+        binding.resolveTimeout(
+            new ToolCall("c1", ExecuteTool.NAME, Map.of("timeoutSeconds", 300))));
+    assertEquals(
+        Optional.empty(), binding.resolveTimeout(new ToolCall("c2", ExecuteTool.NAME, Map.of())));
+    assertEquals(
+        Optional.empty(),
+        binding.resolveTimeout(new ToolCall("c3", ExecuteTool.NAME, Map.of("timeoutSeconds", 0))));
+    assertEquals(
+        Optional.empty(),
+        binding.resolveTimeout(new ToolCall("c4", ExecuteTool.NAME, Map.of("timeoutSeconds", -5))));
+    assertEquals(
+        Optional.empty(),
+        binding.resolveTimeout(
+            new ToolCall("c5", ExecuteTool.NAME, Map.of("timeoutSeconds", "not-a-number"))));
   }
 }

@@ -23,6 +23,7 @@ import com.standardapplied.helios.core.model.CancellationToken;
 import com.standardapplied.helios.core.model.ToolCall;
 import com.standardapplied.helios.core.test.Await;
 import com.standardapplied.helios.core.test.Uninterruptible;
+import com.standardapplied.helios.core.tool.Tool;
 import com.standardapplied.helios.core.tool.ToolContext;
 import com.standardapplied.helios.core.tool.ToolExecutor;
 import com.standardapplied.helios.core.tool.ToolOutcome;
@@ -592,5 +593,83 @@ final class ToolDispatchTest {
     awaitIdle(d);
 
     assertEquals(0, session.activeCallbackCountForTests(), "no link to the session is left");
+  }
+
+  // ── per-call timeout resolver & maxTimeout ────────────────────────────────
+
+  @Test
+  void dispatchHonorsBindingTimeoutResolverClampedToMaxTimeout() {
+    var observed = new ArrayList<Duration>();
+    var binding =
+        ToolBinding.newBuilder(
+                Tool.newBuilder()
+                    .withName("run")
+                    .withDescription("records deadline")
+                    .withExecutor(
+                        (args, ctx) -> {
+                          observed.add(ctx.deadline());
+                          return ToolResult.success("ok");
+                        })
+                    .build())
+            .withCategory(ToolCategory.EXECUTION)
+            .withTimeoutResolver(
+                args ->
+                    args.get("sec") instanceof Integer s
+                        ? Optional.of(Duration.ofSeconds(s))
+                        : Optional.empty())
+            .build();
+    var d = fixture.dispatcher(binding);
+    var defaultTimeout = Duration.ofSeconds(30);
+    var maxTimeout = Duration.ofMinutes(5);
+    var token = new CancellationToken();
+
+    d.dispatch(
+        new ToolCall("c1", "run", Map.of()), token, defaultTimeout, maxTimeout, NEVER, k -> false);
+    d.dispatch(
+        new ToolCall("c2", "run", Map.of("sec", 10)),
+        token,
+        defaultTimeout,
+        maxTimeout,
+        NEVER,
+        k -> false);
+    d.dispatch(
+        new ToolCall("c3", "run", Map.of("sec", 120)),
+        token,
+        defaultTimeout,
+        maxTimeout,
+        NEVER,
+        k -> false);
+    d.dispatch(
+        new ToolCall("c4", "run", Map.of("sec", 900)),
+        token,
+        defaultTimeout,
+        maxTimeout,
+        NEVER,
+        k -> false);
+
+    assertEquals(
+        List.of(
+            Duration.ofSeconds(30),
+            Duration.ofSeconds(10),
+            Duration.ofSeconds(120),
+            Duration.ofMinutes(5)),
+        observed);
+  }
+
+  @Test
+  void dispatchRejectsMaxTimeoutShorterThanDefaultTimeout() {
+    var d = fixture.dispatcher(fixture.reader());
+    var ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                d.dispatch(
+                    call("read"),
+                    new CancellationToken(),
+                    Duration.ofSeconds(30),
+                    Duration.ofSeconds(10),
+                    NEVER,
+                    k -> false));
+    assertEquals("maxTimeout must be at least timeout (PT30S), got PT10S", ex.getMessage());
   }
 }

@@ -13,6 +13,7 @@ import com.standardapplied.helios.core.tool.ToolOutcome;
 import com.standardapplied.helios.core.tool.ToolResult;
 import com.standardapplied.helios.session.AgentSessionImpl;
 import com.standardapplied.helios.session.SessionLimits;
+import com.standardapplied.helios.session.tools.ToolBinding;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
@@ -208,9 +209,48 @@ public final class ToolDispatch {
       Duration timeout,
       Duration stopGrace,
       Predicate<String> withheld) {
+    return dispatch(call, cancellation, timeout, timeout, stopGrace, withheld);
+  }
+
+  /**
+   * Dispatch one tool call and wait for its answer, honouring any per-call timeout returned by the
+   * binding's {@link ToolBinding#resolveTimeout(ToolCall) timeoutResolver}, clamped to {@code
+   * maxTimeout}. A call that starts a run of its own ({@code Agent}) still runs under its child
+   * run's {@code maxWallClock + stopGrace}.
+   *
+   * @param call the call; non-null
+   * @param cancellation the run's cancellation token; non-null
+   * @param defaultTimeout per-call budget when the binding requests none; non-null, positive
+   * @param maxTimeout upper bound on any per-call timeout requested by the binding; non-null,
+   *     positive, at least {@code defaultTimeout}
+   * @param stopGrace how long to wait for a timed-out tool to stop; non-null, positive
+   * @param withheld true for the canonical key of an entry the call must not return, handed to the
+   *     tool through its {@link ToolContext}; non-null
+   * @return the tool's result, or a framework result on unknown tool, refusal or timeout
+   * @throws NullPointerException if any argument is null, or the binding's timeout resolver returns
+   *     null
+   * @throws IllegalArgumentException if {@code defaultTimeout}, {@code maxTimeout} or {@code
+   *     stopGrace} is not positive, {@code maxTimeout} is shorter than {@code defaultTimeout}, or
+   *     the binding's timeout resolver returns a non-positive duration
+   * @throws Error the error the tool threw
+   * @throws CancellationException if {@code cancellation} fires or the calling thread is
+   *     interrupted (its interrupt status is kept) before this method returns a result
+   */
+  public ToolResult dispatch(
+      ToolCall call,
+      CancellationToken cancellation,
+      Duration defaultTimeout,
+      Duration maxTimeout,
+      Duration stopGrace,
+      Predicate<String> withheld) {
     Objects.requireNonNull(call, "call must not be null");
     Objects.requireNonNull(cancellation, "cancellation must not be null");
-    Validate.positiveDuration("timeout", timeout);
+    Validate.positiveDuration("timeout", defaultTimeout);
+    Validate.positiveDuration("maxTimeout", maxTimeout);
+    if (maxTimeout.compareTo(defaultTimeout) < 0) {
+      throw new IllegalArgumentException(
+          "maxTimeout must be at least timeout (" + defaultTimeout + "), got " + maxTimeout);
+    }
     Validate.positiveDuration("stopGrace", stopGrace);
     Objects.requireNonNull(withheld, "withheld must not be null");
     cancellation.throwIfCancelled();
@@ -225,19 +265,31 @@ public final class ToolDispatch {
           ToolDispatch.class.getSimpleName(),
           "tool '" + stuck.call().name() + "' did not stop; no tool runs until it ends");
     }
+    var found = binding.orElseThrow();
     var own = childLimits.apply(call);
+    var effectiveTimeout =
+        own.map(limits -> limits.maxWallClock().plus(limits.stopGrace()))
+            .orElseGet(() -> resolveTimeout(found, call, defaultTimeout, maxTimeout));
     var dispatched =
         new DispatchedCall(
-            binding.orElseThrow(),
+            found,
             call,
             sessionContext,
             cancellation,
-            own.map(limits -> limits.maxWallClock().plus(limits.stopGrace())).orElse(timeout),
+            effectiveTimeout,
             withheld,
             liveCalls,
             left -> abandoned = left,
             ending);
     dispatched.start();
     return dispatched.await(own.map(SessionLimits::stopGrace).orElse(stopGrace), own.isPresent());
+  }
+
+  private static Duration resolveTimeout(
+      ToolBinding binding, ToolCall call, Duration defaultTimeout, Duration maxTimeout) {
+    return binding
+        .resolveTimeout(call)
+        .map(requested -> requested.compareTo(maxTimeout) > 0 ? maxTimeout : requested)
+        .orElse(defaultTimeout);
   }
 }

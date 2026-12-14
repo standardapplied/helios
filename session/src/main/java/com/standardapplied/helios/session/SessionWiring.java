@@ -85,7 +85,10 @@ final class SessionWiring {
             model,
             options.costCalculator(),
             options.outputSchema().orElse(null),
-            options.toolInputDeltas());
+            options.toolInputDeltas(),
+            options.tokenCounter(),
+            options.turnMeter(),
+            options.toolOutputSpillover());
     this.loop =
         new AgentLoop(
             collaborators,

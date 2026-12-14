@@ -5,6 +5,7 @@
 package com.standardapplied.helios.session.loop;
 
 import com.standardapplied.helios.core.common.CostCalculator;
+import com.standardapplied.helios.core.context.TokenCounter;
 import com.standardapplied.helios.core.model.FinishReason;
 import com.standardapplied.helios.core.model.Message;
 import com.standardapplied.helios.core.model.Model;
@@ -15,6 +16,8 @@ import com.standardapplied.helios.core.schema.OutputSchema;
 import com.standardapplied.helios.core.tool.Tool;
 import com.standardapplied.helios.session.QueryEvent;
 import com.standardapplied.helios.session.SessionLimits;
+import com.standardapplied.helios.session.ToolOutputSpillover;
+import com.standardapplied.helios.session.TurnMeter;
 import com.standardapplied.helios.session.tools.ToolBinding;
 import java.util.List;
 import java.util.Objects;
@@ -67,6 +70,30 @@ public final class TurnRunner {
       CostCalculator costCalculator,
       OutputSchema<?> outputSchema,
       boolean toolInputDeltas) {
+    this(
+        collaborators,
+        model,
+        costCalculator,
+        outputSchema,
+        toolInputDeltas,
+        TokenCounter.charBased(),
+        TurnMeter.disabled(),
+        ToolOutputSpillover.disabled());
+  }
+
+  /**
+   * Full constructor wiring {@code tokenCounter}, {@code turnMeter} and {@code spillover} into the
+   * tool-round history appender.
+   */
+  public TurnRunner(
+      LoopCollaborators collaborators,
+      Model model,
+      CostCalculator costCalculator,
+      OutputSchema<?> outputSchema,
+      boolean toolInputDeltas,
+      TokenCounter tokenCounter,
+      TurnMeter turnMeter,
+      ToolOutputSpillover spillover) {
     this.collaborators = collaborators;
     this.model = model;
     this.emitter = collaborators.emitter();
@@ -75,7 +102,15 @@ public final class TurnRunner {
     this.accounting = new UsageAccounting(collaborators, emitter, model, costCalculator);
     this.modelCall =
         new ModelCall(collaborators, emitter, accounting, model, outputSchema, toolInputDeltas);
-    this.toolRound = new ToolRound(collaborators, emitter, effects);
+    var resultHistory =
+        new ToolResultHistory(
+            collaborators,
+            tokenCounter,
+            model.contextWindow(),
+            costCalculator != CostCalculator.ZERO,
+            turnMeter,
+            spillover);
+    this.toolRound = new ToolRound(collaborators, emitter, effects, resultHistory);
   }
 
   /**

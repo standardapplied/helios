@@ -128,6 +128,11 @@ import java.util.Optional;
  * @param skills the skills the model may load; with at least one, the system prompt ends with their
  *     catalog and the session registers the built-in {@code Skill} tool (see {@link
  *     Builder#withSkills}). Copied, non-null with no null element, unique by name, defaults to none
+ * @param turnMeter optional cache-preserving resource meter appended to the final tool result of
+ *     each tool round; non-null, defaults to {@link TurnMeter#disabled()}
+ * @param toolOutputSpillover optional sink for redacted tool outputs exceeding {@link
+ *     SessionLimits#maxToolResultChars()}; non-null, defaults to {@link
+ *     ToolOutputSpillover#disabled()}
  */
 public record SessionOptions(
     Model model,
@@ -156,7 +161,9 @@ public record SessionOptions(
     TraceDetail traceDetail,
     Map<String, String> traceAttributes,
     List<Subagent> subagents,
-    List<Skill> skills) {
+    List<Skill> skills,
+    TurnMeter turnMeter,
+    ToolOutputSpillover toolOutputSpillover) {
 
   /**
    * Canonical constructor.
@@ -201,6 +208,8 @@ public record SessionOptions(
     requireValidSubagents(subagents, tools, limits);
     skills = List.copyOf(Objects.requireNonNull(skills, "skills must not be null"));
     requireUniqueSkillNames(skills);
+    Objects.requireNonNull(turnMeter, "turnMeter must not be null");
+    Objects.requireNonNull(toolOutputSpillover, "toolOutputSpillover must not be null");
   }
 
   private static void requireUniqueSkillNames(List<Skill> skills) {
@@ -343,7 +352,9 @@ public record SessionOptions(
         .withTraceDetail(traceDetail)
         .withTraceAttributes(traceAttributes)
         .withSubagents(subagents)
-        .withSkills(skills);
+        .withSkills(skills)
+        .withMeter(turnMeter)
+        .withToolOutputSpillover(toolOutputSpillover);
   }
 
   /**
@@ -929,6 +940,37 @@ public record SessionOptions(
     }
 
     /**
+     * Configure a {@link TurnMeter} appended as one cache-preserving tail line on the final tool
+     * result of each tool round in conversation history. Defaults to {@link TurnMeter#disabled()};
+     * pass {@link TurnMeter#standard()} for the built-in turn, context, token, cost and wall-clock
+     * meter.
+     *
+     * @param turnMeter non-null turn meter
+     * @return this builder
+     * @throws NullPointerException if {@code turnMeter} is null
+     */
+    public Builder withMeter(TurnMeter turnMeter) {
+      wiring.turnMeter = Objects.requireNonNull(turnMeter, "turnMeter must not be null");
+      return this;
+    }
+
+    /**
+     * Configure a {@link ToolOutputSpillover} sink for redacted tool outputs that exceed {@link
+     * SessionLimits#maxToolResultChars()}. Defaults to {@link ToolOutputSpillover#disabled()}; pass
+     * {@link ToolOutputSpillover#toDirectory(java.nio.file.Path)} or a custom sink so truncation
+     * markers include a reference to the full redacted output.
+     *
+     * @param toolOutputSpillover non-null spillover sink
+     * @return this builder
+     * @throws NullPointerException if {@code toolOutputSpillover} is null
+     */
+    public Builder withToolOutputSpillover(ToolOutputSpillover toolOutputSpillover) {
+      wiring.toolOutputSpillover =
+          Objects.requireNonNull(toolOutputSpillover, "toolOutputSpillover must not be null");
+      return this;
+    }
+
+    /**
      * Build the immutable record.
      *
      * @return the options
@@ -974,7 +1016,9 @@ public record SessionOptions(
           wiring.traceDetail,
           wiring.traceAttributes,
           wiring.subagents,
-          wiring.skills);
+          wiring.skills,
+          wiring.turnMeter,
+          wiring.toolOutputSpillover);
     }
 
     /**
@@ -996,6 +1040,8 @@ public record SessionOptions(
       private Map<String, String> traceAttributes = Map.of();
       private final List<Subagent> subagents = new ArrayList<>();
       private final List<Skill> skills = new ArrayList<>();
+      private TurnMeter turnMeter = TurnMeter.disabled();
+      private ToolOutputSpillover toolOutputSpillover = ToolOutputSpillover.disabled();
     }
   }
 }
