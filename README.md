@@ -20,7 +20,7 @@ Requires **Java 25+**. Most applications need `helios-session` and one provider:
 
 ```xml
 <properties>
-  <helios.version>3.2.2</helios.version>
+  <helios.version>3.2.3</helios.version>
 </properties>
 
 <dependency>
