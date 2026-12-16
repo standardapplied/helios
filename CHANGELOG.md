@@ -4,6 +4,8 @@ All notable changes to Helios are documented here. Versions follow [SemVer](http
 
 ## Unreleased
 
+## [3.2.3] — 2026-12-16 — GraalVM Native Image metadata, classpath SPI services, and session execution ergonomics
+
 ### Added
 
 - `session.SessionLimits`: optional `maxToolTimeout` component, `effectiveMaxToolTimeout()`, and
@@ -24,6 +26,18 @@ All notable changes to Helios are documented here. Versions follow [SemVer](http
   tool outputs exceeding `SessionLimits.maxToolResultChars()`. Receives already-redacted text,
   writes owner-only (`0600`) `CREATE_NEW` UTF-8 files in `toDirectory(Path)` /
   `toDirectory(Path, String)`, and includes `; full output: <ref>` in the truncation marker.
+- Per-module GraalVM Native Image reachability metadata under
+  `META-INF/native-image/com.standardapplied/<artifact-id>/`: `helios-session` ships
+  `reachability-metadata.json` for `LinuxSyscalls`'s Panama FFM foreign downcalls (`openat`,
+  `mkdirat`, `unlinkat`, `renameat`, `close`), and `helios-core`, `helios-session`,
+  `helios-anthropic`, `helios-gemini`, `helios-openai`, `helios-onnx`, and `helios-persistence`
+  ship `reflect-config.json` covering Jackson 3 wire/session DTOs, sealed `ResultMessage` /
+  `QueryEvent` / `SessionEntry` / `HookOutcome` / `ToolOutcome` hierarchies, and `ServiceLoader`
+  providers so downstream native-image consumers work with zero configuration.
+- Classpath `META-INF/services/com.standardapplied.helios.core.model.ModelProvider` provider
+  configuration files in `helios-anthropic`, `helios-gemini`, and `helios-openai`, matching
+  `module-info.java` `provides` declarations so classpath (unnamed-module) consumers discover all
+  three providers through `ModelProvider.providers()` and `ModelProvider.resolve(...)`.
 
 ### Breaking
 

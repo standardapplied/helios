@@ -1,0 +1,6 @@
+[
+  {
+    "name": "com.standardapplied.helios.persistence.mapper.DbTypeMapperProvider",
+    "allPublicConstructors": true
+  }
+]
