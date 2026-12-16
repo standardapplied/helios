@@ -43,7 +43,8 @@ import java.util.function.Predicate;
  *     turn; non-null
  * @param pathArgument the argument naming the path the tool touches, if any; non-null
  * @param timeoutResolver function from a call's arguments to an optional per-call timeout override,
- *     clamped by the dispatcher to {@code SessionLimits.effectiveMaxToolTimeout()}; non-null
+ *     clamped by the dispatcher to {@code [SessionLimits.toolTimeoutDefault(),
+ *     SessionLimits.effectiveMaxToolTimeout()]}; non-null
  */
 public record ToolBinding(
     Tool tool,
@@ -112,8 +113,9 @@ public record ToolBinding(
 
   /**
    * Resolve a per-call timeout requested by {@code call}'s arguments, if any. The dispatcher clamps
-   * a present duration to {@code SessionLimits.effectiveMaxToolTimeout()} rather than the default
-   * {@code SessionLimits.toolTimeoutDefault()}.
+   * a present duration to {@code [SessionLimits.toolTimeoutDefault(),
+   * SessionLimits.effectiveMaxToolTimeout()]}, so a resolver can extend the outer watchdog up to
+   * {@code maxToolTimeout} without shrinking it below {@code toolTimeoutDefault}.
    *
    * @param call the call as it will run; non-null
    * @return the requested timeout, or empty to use the session's default per-tool timeout
@@ -310,7 +312,8 @@ public record ToolBinding(
      * Set the function resolving an optional per-call timeout from a call's arguments. Defaults to
      * returning {@link Optional#empty()} so every call uses {@code
      * SessionLimits.toolTimeoutDefault()}. Any present duration returned by the resolver is clamped
-     * by the dispatcher to {@code SessionLimits.effectiveMaxToolTimeout()}.
+     * by the dispatcher to {@code [SessionLimits.toolTimeoutDefault(),
+     * SessionLimits.effectiveMaxToolTimeout()]} (never shrinking below the default).
      *
      * @param timeoutResolver non-null function returning a non-null optional of a positive duration
      * @return this builder

@@ -215,8 +215,9 @@ public final class ToolDispatch {
   /**
    * Dispatch one tool call and wait for its answer, honouring any per-call timeout returned by the
    * binding's {@link ToolBinding#resolveTimeout(ToolCall) timeoutResolver}, clamped to {@code
-   * maxTimeout}. A call that starts a run of its own ({@code Agent}) still runs under its child
-   * run's {@code maxWallClock + stopGrace}.
+   * [defaultTimeout, maxTimeout]} so a resolver may extend a call's outer watchdog without ever
+   * shrinking it below {@code defaultTimeout}. A call that starts a run of its own ({@code Agent})
+   * still runs under its child run's {@code maxWallClock + stopGrace}.
    *
    * @param call the call; non-null
    * @param cancellation the run's cancellation token; non-null
@@ -289,7 +290,13 @@ public final class ToolDispatch {
       ToolBinding binding, ToolCall call, Duration defaultTimeout, Duration maxTimeout) {
     return binding
         .resolveTimeout(call)
-        .map(requested -> requested.compareTo(maxTimeout) > 0 ? maxTimeout : requested)
+        .map(
+            requested -> {
+              if (requested.compareTo(defaultTimeout) < 0) {
+                return defaultTimeout;
+              }
+              return requested.compareTo(maxTimeout) > 0 ? maxTimeout : requested;
+            })
         .orElse(defaultTimeout);
   }
 }
