@@ -39,8 +39,9 @@ virtual thread bounded by the per-call timeout (`SessionLimits.toolTimeoutDefaul
 unknown tool, a timeout or a thrown exception into a failed result the model sees. A binding that
 accepts a per-call timeout argument can register `withTimeoutResolver(args -> Optional<Duration>)`
 on `ToolBinding.Builder`; `ToolDispatch` clamps any requested timeout to
-`SessionLimits.effectiveMaxToolTimeout()` (which defaults to `toolTimeoutDefault` unless
-`withMaxToolTimeout` raises the ceiling). The built-in `Execute` tool wires its `timeoutSeconds`
+`[SessionLimits.toolTimeoutDefault(), SessionLimits.effectiveMaxToolTimeout()]` (extending up to
+`maxToolTimeout` when configured, never shrinking the outer watchdog below `toolTimeoutDefault`).
+The built-in `Execute` tool wires its `timeoutSeconds`
 argument this way, and `LocalProcessExecutionProvider.Builder.withWorkingDirectory(Path)` sets a
 persistent default working directory when a call omits `workingDirectory` (per-call
 `ExecutionRequest.workingDirectory()` still overrides it). A call naming
