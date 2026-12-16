@@ -1,0 +1,10 @@
+[
+  {
+    "name": "com.standardapplied.helios.onnx.OnnxDetectorProvider",
+    "allPublicConstructors": true
+  },
+  {
+    "name": "com.standardapplied.helios.onnx.OnnxEmbeddingProvider",
+    "allPublicConstructors": true
+  }
+]

@@ -1,0 +1,35 @@
+{
+  "foreign": {
+    "downcalls": [
+      {
+        "returnType": "jint",
+        "parameterTypes": ["jint", "void*", "jint", "jint"],
+        "options": {
+          "firstVariadicArg": 3,
+          "captureCallState": true
+        }
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": ["jint", "void*", "jint"],
+        "options": {
+          "captureCallState": true
+        }
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": ["jint", "void*", "jint", "void*"],
+        "options": {
+          "captureCallState": true
+        }
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": ["jint"],
+        "options": {
+          "captureCallState": true
+        }
+      }
+    ]
+  }
+}
