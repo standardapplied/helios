@@ -31,7 +31,10 @@ var quote =
 
 try (var executionProvider =
         JShellExecutionProvider.create(
-            ReplConfig.newBuilder().withHostFunction(quote).build());
+            ReplConfig.newBuilder()
+                .withSandboxFactory(JvmSandbox.factory())
+                .withHostFunction(quote)
+                .build());
     var session =
         AgentSession.open(
             SessionOptions.newBuilder()

@@ -28,7 +28,7 @@ class GeminiPricingTest {
           GeminiModelId.GEMINI_4_CARBON, new Pricing(4_000_000L, 20_000_000L, 0L, 200_000L),
           GeminiModelId.GEMINI_4_NEON, new Pricing(3_000_000L, 15_000_000L, 0L, 150_000L),
           GeminiModelId.GEMINI_4_HYDROGEN, new Pricing(1_500_000L, 7_500_000L, 0L, 75_000L),
-          GeminiModelId.GEMINI_3_8_FLASH, new Pricing(750_000L, 3_750_000L, 0L, 75_000L));
+          GeminiModelId.GEMINI_3_8_FLASH, new Pricing(1_500_000L, 7_500_000L, 0L, 150_000L));
 
   private static Usage reported(int input, int output, int cached, int thoughts) {
     return GeminiResponseAssembler.usage(
@@ -37,7 +37,7 @@ class GeminiPricingTest {
 
   @Test
   void asOfIsThePricingPageCheckDate() {
-    assertEquals(LocalDate.of(2026, 12, 2), GeminiPricing.AS_OF);
+    assertEquals(LocalDate.of(2026, 12, 29), GeminiPricing.AS_OF);
   }
 
   @Test
@@ -89,7 +89,7 @@ class GeminiPricingTest {
         CostEstimate.ofMicroUsd(8_480_000L),
         GeminiPricing.calculator().cost("gemini-4-argon", usage));
     assertEquals(
-        CostEstimate.ofMicroUsd(1_605_000L),
+        CostEstimate.ofMicroUsd(3_210_000L),
         GeminiPricing.calculator().cost("gemini-3.8-flash", usage));
   }
 

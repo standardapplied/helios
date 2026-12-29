@@ -140,8 +140,9 @@ try (var model =
 mvn spotless:apply       # Google Java Format (2-space indent)
 ```
 
-See [AGENTS.md](AGENTS.md#quality-gate) for quality-gate rules. Every Java block in this README and
-in `docs/` is compiled and every relative link is checked by the build.
+See [AGENTS.md](AGENTS.md#quality-gate) for quality-gate rules, [CONTRIBUTING.md](CONTRIBUTING.md)
+for contribution guidelines, and [SECURITY.md](SECURITY.md) for vulnerability reporting. Every Java
+block in this README and in `docs/` is compiled and every relative link is checked by the build.
 
 ## License
 

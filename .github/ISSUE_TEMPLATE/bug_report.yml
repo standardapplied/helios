@@ -1,0 +1,49 @@
+name: Bug report
+description: Report a defect, regression, or unexpected behavior in Helios.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear, concise description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Helios version & JDK
+      placeholder: "e.g., Helios 3.2.3, Temurin JDK 25.0.5, Linux x86_64"
+    validations:
+      required: true
+  - type: dropdown
+    id: module
+    attributes:
+      label: Affected module
+      options:
+        - helios-core
+        - helios-session
+        - helios-anthropic
+        - helios-gemini
+        - helios-openai
+        - helios-runtime
+        - helios-persistence
+        - helios-repl
+        - helios-onnx
+        - helios-skills
+        - helios-testing
+        - Other / Multiple
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: Code snippet, configuration, or failing test that reproduces the issue.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Stack trace or logs
+      render: text

@@ -41,7 +41,15 @@ final class DocsLinksTest {
 
   static Stream<String> documents() throws IOException {
     var documents =
-        new ArrayList<>(List.of("README.md", "AGENTS.md", "RELEASE.md", "CHANGELOG.md"));
+        new ArrayList<>(
+            List.of(
+                "README.md",
+                "AGENTS.md",
+                "CONTRIBUTING.md",
+                "SECURITY.md",
+                "CODE_OF_CONDUCT.md",
+                "RELEASE.md",
+                "CHANGELOG.md"));
     try (var entries = Files.list(ROOT)) {
       entries
           .filter(entry -> Files.isRegularFile(entry.resolve("README.md")))
