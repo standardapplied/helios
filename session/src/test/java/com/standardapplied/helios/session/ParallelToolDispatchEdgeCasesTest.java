@@ -221,18 +221,23 @@ final class ParallelToolDispatchEdgeCasesTest {
 
   @Test
   void parallelSubagentsHonorSharedParentBudgetCeilingAcrossTurns() {
-    var turn1Overlap = new CountDownLatch(2);
+    var turn1Accounted = new CountDownLatch(2);
     var childCalls = new AtomicInteger();
     var pricing =
         CostCalculator.staticTable(Map.of("m", new CostCalculator.Pricing(1_000_000L, 1_000_000L)));
-    var stepTool = concurrentRead("step", (args, ctx) -> ToolResult.success("stepped"));
+    var stepTool =
+        concurrentRead(
+            "step",
+            (args, ctx) -> {
+              turn1Accounted.countDown();
+              Await.latch("both parallel children to finish accounting turn 1", turn1Accounted);
+              return ToolResult.success("stepped");
+            });
     Model childModel =
         new BlockingModel() {
           @Override
           public Response<Void> chat(List<Message> messages, List<Tool> tools) {
             childCalls.incrementAndGet();
-            turn1Overlap.countDown();
-            Await.latch("both parallel children on turn 1", turn1Overlap);
             return Response.newBuilder()
                 .withToolCalls(List.of(new ToolCall("t1", "step", Map.of())))
                 .withUsage(Usage.of(10, 5))
