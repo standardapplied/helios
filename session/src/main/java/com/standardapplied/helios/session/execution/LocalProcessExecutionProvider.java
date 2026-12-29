@@ -79,9 +79,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * unhandled — customers register their own handlers via {@link Builder#withRuntime(Runtime,
  * RuntimeHandler)}.
  *
- * <p>{@code Runtime.JSHELL} is intentionally absent: {@code helios-repl}'s {@code
- * JShellExecutionProvider} serves it. {@code Runtime.SQL} is declared in the enum but needs a
- * separate JDBC-allowlist provider — a follow-up slice.
+ * <p>{@code Runtime.SQL} is declared in the enum but needs a separate JDBC-allowlist provider.
  *
  * <h2>Lifecycle</h2>
  *

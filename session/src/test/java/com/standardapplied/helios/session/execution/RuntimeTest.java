@@ -23,13 +23,7 @@ final class RuntimeTest {
   void valuesCoverEveryDeclaredRuntime() {
     var declared =
         EnumSet.of(
-            Runtime.BASH,
-            Runtime.PYTHON,
-            Runtime.SQL,
-            Runtime.JSHELL,
-            Runtime.R,
-            Runtime.NODE,
-            Runtime.CUSTOM);
+            Runtime.BASH, Runtime.PYTHON, Runtime.SQL, Runtime.R, Runtime.NODE, Runtime.CUSTOM);
     assertEquals(declared, Set.of(Runtime.values()));
   }
 

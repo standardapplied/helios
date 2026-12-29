@@ -112,14 +112,8 @@ class ArchitectureRulesTest {
   /** The one class in the session module that builds a Jackson mapper. */
   private static final String SESSION_JSON = HELIOS + ".session.loop.SessionJson";
 
-  /** The one launcher outside core.process: the REPL sandbox starts its own JVM. */
-  private static final String SANDBOX_LAUNCHER = HELIOS + ".repl.sandbox.SandboxLauncher";
-
   /** The one place the runtime decides a request's identity. */
   private static final String AUTHENTICATION_GATE = HELIOS + ".runtime.AuthenticationGate";
-
-  /** The one class that swaps the JVM-global standard streams: the sandbox's snippet evaluator. */
-  private static final String STREAM_SWAPPER = HELIOS + ".repl.sandbox.SnippetEvaluator";
 
   private static final String PERMISSION = HELIOS + ".session.permissions.Permission";
 
@@ -222,7 +216,7 @@ class ArchitectureRulesTest {
             resideInAPackage(HELIOS + "..").and(not(resideInAnyPackage(own, CORE))))
         .because(
             "a provider module builds on helios-core only: shared code moves to core, never"
-                + " into another provider, session, runtime, persistence or repl")
+                + " into another provider, session, runtime or persistence")
         .check(LIBRARY);
   }
 
@@ -520,18 +514,15 @@ class ArchitectureRulesTest {
   }
 
   @Test
-  void standardStreamsAreUsedOnlyByTheSandbox() {
+  void libraryCodeDoesNotUseStandardStreams() {
     noClasses()
-        .that()
-        .resideOutsideOfPackage(HELIOS + ".repl.sandbox..")
         .should(ACCESS_STANDARD_STREAMS)
         .orShould()
         .accessTargetWhere(
             targetOwner(assignableTo(Throwable.class)).and(target(name("printStackTrace"))))
         .because(
-            "library code reports through java.util.logging or the trace API; only repl.sandbox,"
-                + " where capturing the standard streams is the mechanism, and the example"
-                + " modules may use System.out, System.err or printStackTrace")
+            "library code reports through java.util.logging or the trace API; never use"
+                + " System.out, System.err or printStackTrace")
         .check(LIBRARY);
   }
 
@@ -601,8 +592,7 @@ class ArchitectureRulesTest {
     noCodeUnits()
         .that()
         .areDeclaredInClassesThat()
-        .resideInAnyPackage(
-            HELIOS + ".core.process..", HELIOS + ".session.execution..", HELIOS + ".repl.sandbox..")
+        .resideInAnyPackage(HELIOS + ".core.process..", HELIOS + ".session.execution..")
         .and(START_A_VIRTUAL_THREAD)
         .should(ArchCondition.from(READ_OR_WRITE_A_STREAM))
         .because(
@@ -614,46 +604,37 @@ class ArchitectureRulesTest {
   }
 
   @Test
-  void processBuilderIsUsedOnlyByCoreProcessAndTheSandboxLauncher() {
+  void processBuilderIsUsedOnlyByCoreProcess() {
     noClasses()
         .that()
         .resideOutsideOfPackage(HELIOS + ".core.process..")
-        .and(not(name(SANDBOX_LAUNCHER).or(nameStartingWith(SANDBOX_LAUNCHER + "$"))))
         .should()
         .dependOnClassesThat(nameStartingWith(ProcessBuilder.class.getName()))
         .because(
             "a child process is started through core.process.BoundedProcess, which owns the"
                 + " explicit argv and environment, bounded output, timeout kill and working"
-                + " directory; only repl.sandbox.SandboxLauncher launches its own JVM")
+                + " directory")
         .check(LIBRARY);
   }
 
   @Test
-  void jshellIsUsedOnlyOnTheBootstrapSideOfTheSandbox() {
+  void libraryCodeDoesNotDependOnJshell() {
     noClasses()
-        .that()
-        .resideOutsideOfPackage(HELIOS + ".repl.sandbox..")
         .should()
         .dependOnClassesThat()
         .resideInAPackage("jdk.jshell..")
-        .because(
-            "JShell runs inside the sandbox subprocess: only repl.sandbox and its sub-packages, the"
-                + " bootstrap side of the process boundary, use jdk.jshell; the host reaches a"
-                + " snippet through JvmSandbox's RPC")
+        .because("library modules must not depend on jdk.jshell")
         .check(LIBRARY);
   }
 
   @Test
-  void theStandardStreamsAreSwappedOnlyBySnippetEvaluator() {
+  void theStandardStreamsAreNeverSwapped() {
     noClasses()
-        .that()
-        .doNotHaveFullyQualifiedName(STREAM_SWAPPER)
         .should()
         .accessTargetWhere(
             targetOwner(type(System.class)).and(target(name("setOut").or(name("setErr")))))
         .because(
-            "System.out and System.err are JVM-global: only repl.sandbox.SnippetEvaluator swaps"
-                + " them, under the lock that admits one execute at a time")
+            "System.out and System.err are JVM-global and must never be swapped by library code")
         .check(LIBRARY);
   }
 

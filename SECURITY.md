@@ -34,8 +34,8 @@ Before reporting a boundary bypass, please review [docs/security.md](docs/securi
 documents Helios's explicit threat model and deployment prerequisites—including:
 
 - Workspace confinement (`OpenatFs` descriptor-based confinement requires Linux with native access)
-- `helios-repl` JShell sandbox (defense-in-depth; untrusted code requires an OS container or VM
-  boundary)
+- `LocalProcessExecutionProvider` (shares the host OS boundary; untrusted code requires an OS
+  container or microVM)
 - `helios-runtime` HTTP server (fail-secure off loopback; authentication required for non-loopback
   binds)
 - Secret redaction and reversible PII/PHI cloaking (`Cloak`)

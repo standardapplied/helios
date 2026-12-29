@@ -15,11 +15,6 @@ import java.util.Objects;
  * session redacts the {@code Execute} tool's output against its secret registry before anything
  * sees it.
  *
- * <p>Naming overlaps with {@code com.standardapplied.helios.repl.sandbox.ExecutionResult} — that
- * one is internal to the JShell sandbox subprocess protocol and stays scoped to its package. This
- * is the v2 session- level result the {@code Execute} tool wraps into a {@link
- * com.standardapplied.helios.core.tool.ToolResult}.
- *
  * @param exitCode the process exit code, or {@code -1} on timeout / refusal / unsupported runtime.
  *     Providers should reserve {@code -1} for "did not produce a normal exit" so the model can
  *     distinguish process failure from runtime refusal via {@link #timedOut()} and the {@code

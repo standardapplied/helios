@@ -38,7 +38,6 @@ class ServiceLoaderClasspathTest {
           "com.standardapplied.helios.openai.OpenAIProvider",
           "com.standardapplied.helios.onnx.OnnxEmbeddingProvider",
           "com.standardapplied.helios.persistence.PgSessionStore",
-          "com.standardapplied.helios.repl.ReplSession",
           "com.standardapplied.helios.testing.ScriptedModel",
           "com.standardapplied.helios.skills.Skills");
 

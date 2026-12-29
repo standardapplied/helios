@@ -502,8 +502,8 @@ final class ExecuteToolTest {
         Arguments.of(Map.of("script", "x"), "Execute: missing required 'runtime' argument"),
         Arguments.of(
             Map.of("runtime", "cobol"),
-            "Execute: unknown runtime 'cobol'. Expected one of: BASH, PYTHON, SQL, JSHELL, R,"
-                + " NODE, CUSTOM"),
+            "Execute: unknown runtime 'cobol'. Expected one of: BASH, PYTHON, SQL, R, NODE,"
+                + " CUSTOM"),
         Arguments.of(Map.of("runtime", "bash"), "Execute: missing required 'script' argument"),
         Arguments.of(
             Map.of("runtime", "bash", "script", "x", "args", "a"),

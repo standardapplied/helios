@@ -28,7 +28,6 @@ body:
         - helios-openai
         - helios-runtime
         - helios-persistence
-        - helios-repl
         - helios-onnx
         - helios-skills
         - helios-testing

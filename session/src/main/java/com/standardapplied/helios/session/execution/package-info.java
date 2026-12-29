@@ -25,8 +25,7 @@
  * <p>The {@code Execute} tool itself is a single tool that dispatches every runtime through the
  * session's provider, classified under {@link
  * com.standardapplied.helios.session.tools.ToolCategory#EXECUTION} so permission rules and audit
- * attribution treat it uniformly. {@code Runtime.JSHELL} is served by {@code helios-repl}'s {@code
- * JShellExecutionProvider}.
+ * attribution treat it uniformly.
  *
  * <p>Spec: {@code docs/specs/agentic-coding-sdk-java-v2.md} §11.
  */

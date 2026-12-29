@@ -2,14 +2,12 @@
 
 The security primitives Helios provides and the boundaries it does not: one secret registry per
 session that redacts what tools return, a cloak that keeps personal data out of what a model is
-sent, a layered sandbox for model-written code whose
-authoritative boundary is the OS around it, confinement of every filesystem path the framework
-opens, and an HTTP surface that authenticates every request. Each section says what is enforced and
-what is left to the deployer. Back to the [README](../README.md#production-readiness).
+sent, OS-level isolation guidance for `Execute` tools, confinement of every filesystem path the
+framework opens, and an HTTP surface that authenticates every request. Each section says what is
+enforced and what is left to the deployer. Back to the [README](../README.md#production-readiness).
 
 - [Secret redaction](#secret-redaction)
 - [Cloaking sensitive values](#cloaking-sensitive-values)
-- [Sandbox security model](#sandbox-security-model)
 - [Least-privilege deployment](#least-privilege-deployment)
 - [Workspace confinement](#workspace-confinement)
 - [Other boundaries](#other-boundaries)
@@ -88,7 +86,7 @@ var options = SessionOptions.newBuilder().withModel(model).withCloak(cloak).buil
     registered secret is cloaked in user messages and the system prompt too.
   - A model-backed detector finds what a shape cannot, such as names and free-text addresses, for
     labels you choose. `helios-onnx` provides GLiNER 2.5 through `DetectorProvider` (see
-    [PII detection with GLiNER](sandbox-and-embeddings.md#pii-detection-with-gliner)); chain it
+    [PII detection with GLiNER](embeddings-and-pii.md#pii-detection-with-gliner)); chain it
     after `PatternDetector` inside a `CachingDetector`. Its recall depends on the labels and the
     text, so it narrows the gap rather than closing it.
   - `NamePartsDetector` wraps a detector that finds names and adds their short forms: after
@@ -132,52 +130,13 @@ What a cloak does not do:
 - **Traces and stores hold real values**, as the session does: set a redactor on `PgConfig` and
   protect the session store as the data requires.
 
-## Sandbox security model
-
-The `helios-repl` sandbox is defense in depth, not a single boundary:
-
-1. **OS-level sandbox** (the deployer's responsibility): a container, VM or namespace boundary
-   around the Helios process. This is the authoritative escape boundary and the only layer that
-   isolates the filesystem and the network.
-2. **JVM subprocess sandbox** (`JvmSandbox`): the model's code runs in a separate JVM with a cleared
-   environment; the parent's `-D` system properties, agents (`-javaagent`, `-agentlib`,
-   `-agentpath`) and native-access grants are not passed on, while the classpath and module path
-   are; descendants are reaped on close and by the shutdown hook; executes are serialised by a
-   `Semaphore(1)`.
-3. **Bytecode policy** (`SandboxPolicy` and `PolicyBytecodeVerifier`): every snippet class is
-   scanned before it links. Direct calls, field access, class literals, and every reference reachable
-   through `invokedynamic` bootstrap arguments, method-handle constants and dynamic constants are
-   checked against the same owner and member rules, so `FileReader::new` is denied exactly like
-   `new FileReader(...)`. Malformed or cyclic constant pools fail closed.
-4. **JShell prelude controls**: typed wrappers around `HostFunction`s, the reserved name skipped by
-   the wrapper synthesiser, and a `HostFunctionRegistry` frozen after the sandbox boots.
-
-**What the sandbox subprocess is not.** The child JVM runs as the same user as the Helios process,
-in the same mount and network namespaces. Its private working directory scopes relative paths,
-nothing more: absolute paths, `/proc`, the host's sockets and every file the Helios user can read
-are reachable from a snippet unless a bytecode policy denies the API or the OS boundary hides the
-resource. The bytecode verifier is defense in depth against honest mistakes and probing snippets;
-it is a static scan of JShell-compiled classes, not a JVM security manager, and it inherits the
-JVM's own limits (a static receiver type it cannot widen, JDK internals reached through
-`--add-opens`, native code with `--enable-native-access`). Treat layer 1 as mandatory for untrusted
-snippets.
-
-The sandbox's RPC to the host runs on a per-session Unix domain socket bound in a private temporary
-directory (mode 0700): the host accepts exactly one connection from the subprocess on startup, then
-closes the listener and deletes the socket file. A JShell snippet that obtains a raw `PrintStream`
-to `FileDescriptor.out` can write whatever it wants to the subprocess's stdout; the host reads
-stdout into the execution result's captured output but never parses it as RPC, so forged frames
-are inert text. A snippet's stdout and stderr are each cut at 1,000,000 characters per execute,
-followed by a `[output truncated: <n> more chars discarded]` line, and an RPC frame over 8,000,000
-characters ends the sandbox.
-
 ## Least-privilege deployment
 
-`JvmSandbox` launches its child with `ProcessBuilder`, so the child shares whatever confinement the
-Helios process itself runs under. The supported least-privilege contract is therefore to run the
-process that owns the sandbox (the whole application, or a dedicated executor service that exposes
-only the `Sandbox` seam) inside a container that grants nothing it does not need. Rootless Podman,
-no image beyond the JDK and your jars:
+`LocalProcessExecutionProvider` launches child processes through `BoundedProcess` (argv-only,
+cleared environment, capped output, descendant kill on timeout), so child commands share whatever
+OS confinement the Helios process itself runs under. For untrusted workloads or model-written code,
+either run the Helios executor inside a locked-down container/microVM or plug a remote/container
+`ExecutionProvider` (Docker, Podman, Incus, or a cloud microVM). Example rootless Podman boundary:
 
 ```bash
 podman run --rm \
@@ -187,26 +146,18 @@ podman run --rm \
   --pids-limit 256 --memory 1g \
   -v /opt/helios/app:/opt/helios/app:ro \
   -v /srv/tenant-42/workspace:/workspace:ro \
-  docker.io/library/eclipse-temurin:25-jdk \
+  docker.io/library/eclipse-temurin:25-jre \
   java --enable-native-access=ALL-UNNAMED -cp '/opt/helios/app/*' your.Executor
 ```
 
-- Use a full JDK 25 image: the executor and sandbox require `jdk.jshell` and `jdk.compiler`, which
-  are absent from the Temurin JRE image.
 - `--network none` removes every interface but loopback inside the container; the host's listeners
-  and the wider network are unreachable even with a permissive `SandboxPolicy`. Replace it with an
-  egress-filtered network only for workloads that need one.
-- `--read-only --tmpfs /tmp` gives the sandbox its scratch directory and RPC socket directory on a
-  private tmpfs and nothing else writable. Mount the workspace read-only and let host-owned tools
-  (`Read`, `Grep` and `Glob` on a `WorkspaceRoot`) mediate access.
+  and the wider network are unreachable. Replace it with an egress-filtered network only for
+  workloads that need one.
+- `--read-only --tmpfs /tmp` gives subprocesses a private tmpfs scratch directory and nothing else
+  writable. Mount the workspace read-only and let host-owned tools (`Read`, `Grep` and `Glob` on a
+  `WorkspaceRoot`) mediate access.
 - `--cap-drop ALL --security-opt no-new-privileges` blocks privilege escalation inside the
-  container; `--pids-limit` and `--memory` bound fork bombs and heap abuse beyond
-  `JvmSandboxConfig.maxHeapMb`.
-
-`IsolatedDeploymentTest` in `helios-repl` exercises this recipe with the real `JvmSandbox` under a
-permissive policy: a snippet inside the container cannot read a host sentinel file or connect to a
-host TCP listener. It runs wherever rootless Podman can start a container and skips with a stated
-reason elsewhere, so a green build on an unsupported host is not a claim of enforcement.
+  container; `--pids-limit` and `--memory` bound fork bombs and memory abuse.
 
 ## Workspace confinement
 
