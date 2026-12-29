@@ -64,7 +64,6 @@
         <module>openai</module>
         <module>persistence</module>
         <module>onnx</module>
-        <module>repl</module>
         <module>testing</module>
         <module>skills</module>
         <module>architecture</module>
@@ -645,10 +644,6 @@
                             <mutators>
                                 <mutator>DEFAULTS</mutator>
                             </mutators>
-                            <excludedTestClasses>
-                                <!-- Asserts a named module; PIT runs tests on the classpath. -->
-                                <param>com.standardapplied.helios.repl.sandbox.BootstrapArgumentsTest</param>
-                            </excludedTestClasses>
                         </configuration>
                     </plugin>
                 </plugins>

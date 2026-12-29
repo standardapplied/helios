@@ -67,7 +67,7 @@ import java.util.Optional;
  *     SessionLimits#maxBudgetMicroUsd()}. Defaults to {@link CostCalculator#ZERO} — cost tracking
  *     is opt-in — which a session with a budget refuses; non-null
  * @param executionProvider optional provider that runs {@code Execute} scripts behind an isolation
- *     boundary (subprocess, JShell sandbox, Incus instance, …); when present, the session registers
+ *     boundary (subprocess, container, Incus instance, …); when present, the session registers
  *     {@code Execute} over it and runs its {@code onSessionStart} and {@code onSessionEnd} with the
  *     session. Absent by default: no {@code Execute} tool and no start or end step
  * @param askUserQuestion whether the session registers the {@code AskUserQuestion} tool; {@code

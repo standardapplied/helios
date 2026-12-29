@@ -110,7 +110,6 @@ try (var model =
 | `helios-gemini` | Google Gemini provider (Interactions API) | Jackson 3 |
 | `helios-openai` | OpenAI provider (Responses API) | Jackson 3 |
 | `helios-runtime` | HTTP + SSE server for sessions | Helidon SE, Jackson 3 |
-| `helios-repl` | Sandboxed JShell execution (`Execute` tool, separate child JVM + RPC socket) | Jackson 3 |
 | `helios-onnx` | Local embeddings and GLiNER PII detection | ONNX Runtime, DJL Tokenizers |
 | `helios-persistence` | PostgreSQL session, trace, span, annotation, and prompt stores | Helidon DbClient, PostgreSQL JDBC, OTel SDK |
 | `helios-skills` | `SKILL.md` Agent Skills discovery and loading | Jackson 3 YAML |
@@ -123,15 +122,15 @@ try (var model =
 - [Subagents and skills](docs/subagents-and-skills.md) — `Agent` tool and `SKILL.md` folders
 - [Providers and models](docs/providers.md) — streaming, structured output, caching, budgets, fault tolerance
 - [Observability and persistence](docs/observability-and-persistence.md) — OpenTelemetry spans and PostgreSQL stores
-- [Sandboxed execution and embeddings](docs/sandbox-and-embeddings.md) — `helios-repl` and `helios-onnx`
+- [Local embeddings and PII detection](docs/embeddings-and-pii.md) — `helios-onnx`
 - [HTTP surface](docs/http.md) — routes, approvals, auth, and request limits
-- [Security](docs/security.md) — secret redaction, reversible PII `Cloak`, sandbox model, workspace confinement
+- [Security](docs/security.md) — secret redaction, reversible PII `Cloak`, least-privilege deployment, workspace confinement
 
 ## Production readiness
 
-- **Hardened defaults:** fail-secure HTTP (auth required off loopback), per-session secret redaction before history/hooks/events, reversible PII `Cloak`, descriptor-based workspace confinement on Linux, isolated child-JVM JShell sandbox, bounded per-reader event buffers, and unswallowed `Error` propagation.
+- **Hardened defaults:** fail-secure HTTP (auth required off loopback), per-session secret redaction before history/hooks/events, reversible PII `Cloak`, descriptor-based workspace confinement on Linux, bounded per-reader event buffers, and unswallowed `Error` propagation.
 - **Quality gate:** CI holds every library module to ≥95% instruction and ≥90% branch coverage (JaCoCo), plus PMD, CPD, ArchUnit, Javadoc, and live provider tests before release.
-- **Known limitations:** pin a version (releases can change public API — see [`CHANGELOG.md`](CHANGELOG.md)); strict workspace confinement is Linux-only (`x86_64`/`AArch64` with native access); the JShell sandbox needs an OS container/VM boundary for untrusted code; `FinishReason.LENGTH` ends the run rather than silently truncating; trace payloads store verbatim unless a redactor is configured.
+- **Known limitations:** pin a version (releases can change public API — see [`CHANGELOG.md`](CHANGELOG.md)); strict workspace confinement is Linux-only (`x86_64`/`AArch64` with native access); `LocalProcessExecutionProvider` runs in the host process's OS boundary (use a container/microVM for untrusted code); `FinishReason.LENGTH` ends the run rather than silently truncating; trace payloads store verbatim unless a redactor is configured.
 
 ## Building
 

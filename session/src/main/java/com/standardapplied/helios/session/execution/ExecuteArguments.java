@@ -52,7 +52,7 @@ final class ExecuteArguments {
       return new Result.Failure<>(
           "Execute: unknown runtime '"
               + runtimeArg
-              + "'. Expected one of: BASH, PYTHON, SQL, JSHELL, R, NODE, CUSTOM");
+              + "'. Expected one of: BASH, PYTHON, SQL, R, NODE, CUSTOM");
     }
     var supported = provider.supportedRuntimes();
     if (!supported.contains(runtime)) {

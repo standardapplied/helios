@@ -10,59 +10,19 @@ import com.standardapplied.helios.core.embedding.EmbeddingConfig;
 import com.standardapplied.helios.core.embedding.EmbeddingModel;
 import com.standardapplied.helios.core.embedding.EmbeddingProvider;
 import com.standardapplied.helios.core.model.Model;
-import com.standardapplied.helios.core.tool.ParameterType;
 import com.standardapplied.helios.onnx.OnnxDetectorModelId;
 import com.standardapplied.helios.onnx.OnnxModelId;
-import com.standardapplied.helios.repl.ReplConfig;
-import com.standardapplied.helios.repl.execution.JShellExecutionProvider;
-import com.standardapplied.helios.repl.host.HostFunction;
-import com.standardapplied.helios.repl.host.HostParameter;
-import com.standardapplied.helios.repl.sandbox.JvmSandbox;
-import com.standardapplied.helios.session.AgentSession;
 import com.standardapplied.helios.session.SessionOptions;
-import com.standardapplied.helios.session.UserMessage;
-import com.standardapplied.helios.session.permissions.Permission;
 import java.util.List;
 
 /**
- * The {@code docs/sandbox-and-embeddings.md} blocks, one method per block, so the build compiles
- * every one of them. A block's free variables are its method's parameters. {@link
- * QuickStartsDocsTest} holds each block to its method's body; none of these methods runs.
+ * The {@code docs/embeddings-and-pii.md} blocks, one method per block, so the build compiles every
+ * one of them. A block's free variables are its method's parameters. {@link QuickStartsDocsTest}
+ * holds each block to its method's body; none of these methods runs.
  */
-final class SandboxSnippets {
+final class OnnxSnippets {
 
-  /** The price feed {@link #hostFunction} reads. */
-  interface Prices {
-
-    double latest(String ticker);
-  }
-
-  private SandboxSnippets() {}
-
-  static void hostFunction(Model model, Prices prices) {
-    var quote =
-        new HostFunction(
-            "marketQuote",
-            "Current price of a ticker",
-            List.of(HostParameter.required("ticker", ParameterType.STRING, "Ticker symbol")),
-            params -> prices.latest((String) params.get("ticker")));
-
-    try (var executionProvider =
-            JShellExecutionProvider.create(
-                ReplConfig.newBuilder()
-                    .withSandboxFactory(JvmSandbox.factory())
-                    .withHostFunction(quote)
-                    .build());
-        var session =
-            AgentSession.open(
-                SessionOptions.newBuilder()
-                    .withModel(model)
-                    .withExecutionProvider(executionProvider)
-                    .withPermission(Permission.lockedDown())
-                    .build())) {
-      session.runBlocking(UserMessage.text("What is AAPL trading at?"));
-    }
-  }
+  private OnnxSnippets() {}
 
   static void embeddings() {
     try (var model =

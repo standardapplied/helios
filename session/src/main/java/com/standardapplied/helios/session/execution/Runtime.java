@@ -21,11 +21,6 @@ public enum Runtime {
   PYTHON,
   /** SQL via a provider-configured JDBC handler. No built-in handler serves it. */
   SQL,
-  /**
-   * JShell — JDK 25 Java REPL, served by {@code helios-repl}'s {@code JShellExecutionProvider} over
-   * the {@code JvmSandbox} / {@code ReplSession} substrate.
-   */
-  JSHELL,
   /** R — for statistical / analytics workloads. No built-in handler serves it. */
   R,
   /** Node.js — for JavaScript workloads. No built-in handler serves it. */

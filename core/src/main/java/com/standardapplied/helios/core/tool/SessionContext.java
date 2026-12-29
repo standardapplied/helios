@@ -20,10 +20,10 @@ import java.util.Objects;
  * session module (lifecycle hooks, agent loop) and the core tool surface — the tool surface must
  * not depend on the session module.
  *
- * <p>Implementations that pool per-session state (e.g. a JShell execution provider that maintains
- * one persistent REPL per session) key off {@link #sessionId()}. Implementations that need to
- * release resources on session shutdown register a {@link CancellationToken#onCancel} callback
- * against {@link #cancellation()} or implement the lifecycle hook surface.
+ * <p>Implementations that pool per-session state (e.g. a container execution provider that
+ * maintains one persistent REPL per session) key off {@link #sessionId()}. Implementations that
+ * need to release resources on session shutdown register a {@link CancellationToken#onCancel}
+ * callback against {@link #cancellation()} or implement the lifecycle hook surface.
  *
  * @param sessionId stable, non-blank session identifier; the same value carried on every {@link
  *     ToolContext} and {@code ResultMessage} produced by the session

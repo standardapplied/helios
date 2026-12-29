@@ -4,16 +4,18 @@ All notable changes to Helios are documented here. Versions follow [SemVer](http
 
 ## Unreleased
 
+### Breaking
+
+- Removed the `helios-repl` module (`JShellExecutionProvider`, `JvmSandbox`, `ReplSession`,
+  `SandboxPolicy`, `HostFunction`) and `session.execution.Runtime.JSHELL`. Use
+  `LocalProcessExecutionProvider` inside a container/microVM or a custom `ExecutionProvider` for
+  code execution, and `AgentTool` subagents for isolated recursive reasoning.
+
 ### Changed
 
 - `gemini.GeminiPricing`: updated `GEMINI_3_8_FLASH` to Google's 2027-01-01 standard paid-tier
   rates ($1.50 input / $7.50 output / $0.15 cached input per million tokens) and `AS_OF` to
   `2026-12-29`.
-
-### Fixed
-
-- `docs/sandbox-and-embeddings.md`: added the required `.withSandboxFactory(JvmSandbox.factory())`
-  call to the `JShellExecutionProvider` quickstart snippet.
 
 ## [3.2.3] — 2026-12-16 — GraalVM Native Image metadata, classpath SPI services, and session execution ergonomics
 

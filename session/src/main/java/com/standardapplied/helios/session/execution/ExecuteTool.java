@@ -108,8 +108,8 @@ public final class ExecuteTool {
                         .withName("runtime")
                         .withType(ParameterType.STRING)
                         .withDescription(
-                            "Runtime dispatch target — one of BASH, PYTHON, SQL, JSHELL, R, NODE,"
-                                + " or CUSTOM. Required.")
+                            "Runtime dispatch target — one of BASH, PYTHON, SQL, R, NODE, or"
+                                + " CUSTOM. Required.")
                         .withRequired(true)
                         .build(),
                     ToolParameter.newBuilder()

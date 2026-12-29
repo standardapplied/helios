@@ -21,7 +21,6 @@ This project publishes to Maven Central via the [Central Publishing Portal](http
 | `com.standardapplied:helios-openai` | OpenAI provider via the Responses API |
 | `com.standardapplied:helios-onnx` | Local ONNX Runtime embedding models |
 | `com.standardapplied:helios-persistence` | PostgreSQL persistence for traces, prompts and sessions via Helidon DbClient |
-| `com.standardapplied:helios-repl` | Sandboxed JShell execution substrate |
 | `com.standardapplied:helios-testing` | `ScriptedModel` and `ScriptedTool` test doubles for deterministic evals |
 | `com.standardapplied:helios-skills` | Reads Agent Skills folders (`SKILL.md`) into `Skill` values |
 
@@ -30,7 +29,7 @@ the `tests` classifier: `helios-core-<version>-tests.jar` (`com.standardapplied.
 `Await`, `LineSink`, `FeedableInputStream`, the HTTP and SSE stubs, and the abstract contract tests
 every provider and prompt registry test extends) and
 `helios-session-<version>-tests.jar` (`com.standardapplied.helios.session.test`:
-`EventCollector` and the fixtures session's, repl's and the examples' tests share). This is
+`EventCollector` and the fixtures session's and the examples' tests share). This is
 intended: other modules' tests depend on them as a `test-jar`, and `mvn deploy -Prelease` uploads
 them alongside the main jars. `release.yml` needs no change for them.
 
@@ -164,7 +163,6 @@ https://repo1.maven.org/maven2/com/standardapplied/helios-anthropic/3.0.0/
 https://repo1.maven.org/maven2/com/standardapplied/helios-openai/3.0.0/
 https://repo1.maven.org/maven2/com/standardapplied/helios-onnx/3.0.0/
 https://repo1.maven.org/maven2/com/standardapplied/helios-persistence/3.0.0/
-https://repo1.maven.org/maven2/com/standardapplied/helios-repl/3.0.0/
 https://repo1.maven.org/maven2/com/standardapplied/helios-testing/3.0.0/
 https://repo1.maven.org/maven2/com/standardapplied/helios-skills/<version>/
 ```

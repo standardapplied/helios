@@ -16,18 +16,13 @@ import java.util.Optional;
 
 /**
  * One request for the {@link ExecutionProvider} to execute. The shape is intentionally provider-
- * agnostic: providers translate it into their own dispatch (a subprocess fork, a JDBC query, a
- * JShell snippet, …).
- *
- * <p>Naming overlaps with {@code com.standardapplied.helios.repl.sandbox.ExecutionRequest} — that
- * one is internal to the JShell sandbox subprocess protocol and stays scoped to its package. This
- * is the v2 session- level request that the {@code Execute} tool builds from the model's tool call
- * arguments.
+ * agnostic: providers translate it into their own dispatch (a subprocess fork, a container command,
+ * a JDBC query, …).
  *
  * @param runtime the dispatch target; non-null
  * @param script the script body to run. For {@link Runtime#BASH} this is the shell snippet executed
  *     under {@code bash -c}; for {@link Runtime#PYTHON} this is the program body passed to {@code
- *     python3 -c}; for {@link Runtime#JSHELL} this is the JShell snippet. Non-blank
+ *     python3 -c}. Non-blank
  * @param args extra positional arguments visible to the script. Non-null, defensively copied; the
  *     interpretation is per-runtime ({@code BASH} appends them after {@code -c '<script>'} as
  *     {@code $1..$N}; most other runtimes ignore them)

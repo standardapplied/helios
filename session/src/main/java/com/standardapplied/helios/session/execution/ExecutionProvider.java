@@ -16,8 +16,7 @@ import java.util.concurrent.Future;
  * over it; a session without one has no {@code Execute} tool. Implementations range from
  * "host-process subprocess with a {@code CommandGrant} per runtime" ({@link
  * LocalProcessExecutionProvider}) to "spawn an Incus instance, run the script, dispose the
- * instance" ({@code IncusExecutionProvider}, ships separately) and "wrap a persistent JShell REPL"
- * ({@code JShellExecutionProvider} in {@code helios-repl}).
+ * instance" ({@code IncusExecutionProvider}, ships separately).
  *
  * <p>One {@code Execute} tool dispatches every runtime — providers route by {@link
  * ExecutionRequest#runtime()}. A provider declares its runtimes through {@link
@@ -29,9 +28,9 @@ import java.util.concurrent.Future;
  *
  * The agent loop calls {@link #onSessionStart} once per session, before the loop's first iteration,
  * and {@link #onSessionEnd} once per session, after the loop terminates (success, cancel, error —
- * every path). Providers that pool per-session state (a JShell REPL per session, a warm Incus
- * instance per session, a remote-API connection per session) use {@link SessionContext#sessionId()}
- * as the routing key and tear down on session end.
+ * every path). Providers that pool per-session state (a warm Incus instance per session, a
+ * remote-API connection per session) use {@link SessionContext#sessionId()} as the routing key and
+ * tear down on session end.
  *
  * <p>{@link #onSessionStart} returns a {@link SessionStartOutcome}: {@link
  * SessionStartOutcome#accept()} for the common case, {@link SessionStartOutcome#refuse(String)
@@ -70,7 +69,7 @@ public interface ExecutionProvider {
 
   /**
    * Called once per session, before the agent loop starts. The provider may use this to allocate
-   * per-session resources (a JShell REPL, an Incus instance, a connection), keyed by {@link
+   * per-session resources (a container, an Incus instance, a connection), keyed by {@link
    * SessionContext#sessionId()}.
    *
    * <p>Defaults to {@link SessionStartOutcome#accept()} — stateless providers (a local subprocess
