@@ -7,11 +7,15 @@ package com.standardapplied.helios.persistence;
 
 import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.persistence.sql.SessionEntrySql;
+import com.standardapplied.helios.session.store.SequencedEntry;
 import com.standardapplied.helios.session.store.SessionConflictException;
 import com.standardapplied.helios.session.store.SessionEntry;
 import com.standardapplied.helios.session.store.SessionEntryJson;
+import com.standardapplied.helios.session.store.SessionLogQuery;
+import com.standardapplied.helios.session.store.SessionSearchHit;
 import com.standardapplied.helios.session.store.SessionStore;
 import com.standardapplied.helios.session.store.SessionStoreException;
+import com.standardapplied.helios.session.store.SessionSummary;
 import com.standardapplied.helios.session.store.StoredSession;
 import io.helidon.dbclient.DbClient;
 import io.helidon.dbclient.DbRow;
@@ -20,6 +24,7 @@ import java.sql.SQLException;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -42,12 +47,13 @@ import java.util.stream.Stream;
  * the model received, which the session redacted against its secret registry, and redacting it
  * again would change the messages a provider's reasoning is bound to.
  */
-public final class PgSessionStore implements SessionStore {
+public final class PgSessionStore implements SessionStore, SessionLogQuery {
 
   private static final String UNIQUE_VIOLATION = "23505";
 
   private final PgConfig config;
   private final DbClient dbClient;
+  private final PgSessionLogQueries queries;
 
   /**
    * Creates a store over the {@code helios_session_entries} table of {@code config}'s schema.
@@ -58,6 +64,7 @@ public final class PgSessionStore implements SessionStore {
   public PgSessionStore(PgConfig config) {
     this.config = Objects.requireNonNull(config, "config must not be null");
     this.dbClient = config.dbClient();
+    this.queries = new PgSessionLogQueries(config);
   }
 
   /**
@@ -159,6 +166,23 @@ public final class PgSessionStore implements SessionStore {
             throw e;
           }
         });
+  }
+
+  @Override
+  public List<SessionSummary> listSessions(Principal owner, int limit) {
+    return queries.listSessions(owner, limit);
+  }
+
+  @Override
+  public List<SequencedEntry> readSlice(
+      Principal owner, String sessionId, long fromSeq, int limit) {
+    return queries.readSlice(owner, sessionId, fromSeq, limit);
+  }
+
+  @Override
+  public List<SessionSearchHit> search(
+      Principal owner, Optional<String> sessionId, String query, int limit) {
+    return queries.search(owner, sessionId, query, limit);
   }
 
   /** Whether the batch was written; {@code false} when the table refused it as a conflict. */

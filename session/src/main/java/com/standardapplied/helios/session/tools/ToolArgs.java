@@ -4,6 +4,8 @@
  */
 package com.standardapplied.helios.session.tools;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.Map;
 
 /**
@@ -104,6 +106,35 @@ public final class ToolArgs {
     }
     if (v instanceof Number n) {
       return n.intValue();
+    }
+    return defaultValue;
+  }
+
+  /**
+   * Extract a long argument. Coerces {@code Long}, {@code Integer}, {@code BigInteger}, {@code
+   * BigDecimal}, and other {@link Number} subclasses; returns the default for missing or
+   * non-numeric values.
+   *
+   * @param args the tool's argument map; non-null
+   * @param name the argument name; non-null
+   * @param defaultValue value returned when the key is absent or not numeric
+   * @return the bound long or {@code defaultValue}
+   * @throws ArithmeticException if the bound value is a {@code BigInteger} or {@code BigDecimal}
+   *     whose integral part does not fit in a {@code long}
+   */
+  public static long longArg(Map<String, Object> args, String name, long defaultValue) {
+    var v = args.get(name);
+    if (v instanceof Long l) {
+      return l;
+    }
+    if (v instanceof BigInteger bi) {
+      return bi.longValueExact();
+    }
+    if (v instanceof BigDecimal bd) {
+      return bd.toBigInteger().longValueExact();
+    }
+    if (v instanceof Number n) {
+      return n.longValue();
     }
     return defaultValue;
   }

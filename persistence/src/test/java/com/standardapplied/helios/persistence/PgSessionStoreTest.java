@@ -24,6 +24,7 @@ import com.standardapplied.helios.session.store.SessionEntryJson;
 import com.standardapplied.helios.session.store.SessionStore;
 import com.standardapplied.helios.session.store.SessionStoreException;
 import com.standardapplied.helios.session.store.StoredSession;
+import com.standardapplied.helios.session.test.SessionLogQueryContract;
 import com.standardapplied.helios.session.test.SessionStoreContract;
 import com.standardapplied.helios.testing.ScriptedModel;
 import java.io.IOException;
@@ -39,7 +40,7 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-final class PgSessionStoreTest extends SessionStoreContract {
+final class PgSessionStoreTest extends SessionStoreContract implements SessionLogQueryContract {
 
   private static final String LOCK_FIRST_ROW =
       "SELECT seq FROM %s.helios_session_entries"
@@ -53,6 +54,11 @@ final class PgSessionStoreTest extends SessionStoreContract {
   @Override
   protected SessionStore store() {
     return new PgSessionStore(PgTestSupport.pgConfig());
+  }
+
+  @Override
+  public SessionStore queryableStore() {
+    return store();
   }
 
   @Test
@@ -246,6 +252,11 @@ final class PgSessionStoreTest extends SessionStoreContract {
     var append =
         assertThrows(SessionStoreException.class, () -> store.append(OWNER, SID, 0, messages(1)));
     var delete = assertThrows(SessionStoreException.class, () -> store.delete(OWNER, SID));
+    var list = assertThrows(SessionStoreException.class, () -> store.listSessions(OWNER, 10));
+    var slice = assertThrows(SessionStoreException.class, () -> store.readSlice(OWNER, SID, 1, 10));
+    var search =
+        assertThrows(
+            SessionStoreException.class, () -> store.search(OWNER, Optional.empty(), "hello", 10));
 
     assertEquals("cannot read session " + SID, load.getMessage());
     assertEquals("cannot read session " + SID, entries.getMessage());
@@ -253,6 +264,57 @@ final class PgSessionStoreTest extends SessionStoreContract {
     assertEquals("cannot append to session " + SID, append.getMessage());
     assertNotNull(append.getCause());
     assertEquals("cannot delete session " + SID, delete.getMessage());
+    assertEquals("cannot list sessions", list.getMessage());
+    assertEquals("cannot read session " + SID, slice.getMessage());
+    assertEquals("cannot search sessions", search.getMessage());
+  }
+
+  @Test
+  void pgLogQueriesPaginateWithKeysetCursorsAndBuildSoundLikePatterns() {
+    assertEquals(Optional.of("%po%tgre% pool%"), SessionEntrySql.likePattern("Postgres Pool"));
+    assertEquals(Optional.of("%100%"), SessionEntrySql.likePattern("100k"));
+    assertEquals(Optional.of("%100!%!_o%"), SessionEntrySql.likePattern("100%_ok"));
+    assertEquals(Optional.empty(), SessionEntrySql.likePattern("is"));
+    assertEquals(Optional.empty(), SessionEntrySql.likePattern("\"quoted\""));
+    assertEquals(Optional.empty(), SessionEntrySql.likePattern("caf\u00E9"));
+
+    var store = new PgSessionStore(PgTestSupport.pgConfig());
+    var tBase = Instant.parse("2026-10-27T12:00:00.000000100Z");
+    for (var i = 1; i <= 5; i++) {
+      store.append(
+          OWNER,
+          "page-s" + i,
+          0,
+          List.of(
+              new SessionEntry.MessageAdded(
+                  "run-1", tBase.plusNanos(i * 100L), Message.user("common marker " + i)),
+              new SessionEntry.MessageAdded(
+                  "run-1",
+                  tBase.plusSeconds(i),
+                  Message.assistant("session entry " + i + " marker"))));
+    }
+
+    store.append(
+        OWNER,
+        "page-s5",
+        2,
+        List.of(
+            new SessionEntry.MessageAdded(
+                "run-1", tBase.plusSeconds(6), Message.user("third entry marker"))));
+
+    var paged = new PgSessionLogQueries(PgTestSupport.pgConfig(), 2);
+    var summaries = paged.listSessions(OWNER, 4);
+    assertEquals(
+        List.of("page-s5", "page-s4", "page-s3", "page-s2"),
+        summaries.stream().map(s -> s.sessionId()).toList());
+
+    var ownerHits = paged.search(OWNER, Optional.empty(), "marker", 6);
+    assertEquals(6, ownerHits.size());
+    assertEquals("page-s5", ownerHits.getFirst().sessionId());
+
+    var singleHits = paged.search(OWNER, Optional.of("page-s5"), "marker", 5);
+    assertEquals(3, singleHits.size());
+    assertEquals(List.of(3L, 2L, 1L), singleHits.stream().map(h -> h.seq()).toList());
   }
 
   @Test
