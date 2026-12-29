@@ -18,6 +18,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 /**
@@ -43,22 +44,24 @@ import java.util.stream.Stream;
  * {@link #load} ignores it and the next {@code append} truncates it. Any other line that is not a
  * batch, or does not continue the sequence, fails the read, naming the file and the line.
  */
-public final class FileSessionStore implements SessionStore {
+public final class FileSessionStore implements SessionStore, SessionLogQuery {
 
   /** The locks of this process on session files, shared by every instance and picked by path. */
   private static final Object[] FILE_LOCKS = Stream.generate(Object::new).limit(64).toArray();
 
-  private static final String SUFFIX = ".jsonl";
+  static final String SUFFIX = ".jsonl";
 
   private final Path directory;
   private final FileAttribute<?>[] dirAttributes;
   private final FileAttribute<?>[] fileAttributes;
+  private final FileSessionLogQueries logQueries;
 
   private FileSessionStore(
       Path directory, FileAttribute<?>[] dirAttributes, FileAttribute<?>[] fileAttributes) {
     this.directory = directory;
     this.dirAttributes = dirAttributes;
     this.fileAttributes = fileAttributes;
+    this.logQueries = new FileSessionLogQueries(this);
   }
 
   /**
@@ -160,6 +163,23 @@ public final class FileSessionStore implements SessionStore {
     }
   }
 
+  @Override
+  public List<SessionSummary> listSessions(Principal owner, int limit) {
+    return logQueries.listSessions(owner, limit);
+  }
+
+  @Override
+  public List<SequencedEntry> readSlice(
+      Principal owner, String sessionId, long fromSeq, int limit) {
+    return logQueries.readSlice(owner, sessionId, fromSeq, limit);
+  }
+
+  @Override
+  public List<SessionSearchHit> search(
+      Principal owner, Optional<String> sessionId, String query, int limit) {
+    return logQueries.search(owner, sessionId, query, limit);
+  }
+
   /** The attributes that create a file or directory with {@code permissions}, if POSIX. */
   static FileAttribute<?>[] permissions(FileSystem fileSystem, String permissions) {
     if (!fileSystem.supportedFileAttributeViews().contains("posix")) {
@@ -170,13 +190,14 @@ public final class FileSessionStore implements SessionStore {
     };
   }
 
+  Path ownerDirectory(Principal owner) {
+    Objects.requireNonNull(owner, "owner must not be null");
+    return directory.resolve(hash(owner.tenant())).resolve(hash(owner.subject()));
+  }
+
   /** Package-private for tests inspecting the partitioned on-disk file layout. */
   Path path(Principal owner, String sessionId) {
-    Objects.requireNonNull(owner, "owner must not be null");
-    return directory
-        .resolve(hash(owner.tenant()))
-        .resolve(hash(owner.subject()))
-        .resolve(SessionStore.requireValidId(sessionId) + SUFFIX);
+    return ownerDirectory(owner).resolve(SessionStore.requireValidId(sessionId) + SUFFIX);
   }
 
   private SessionFile.Log read(Principal owner, String sessionId) {

@@ -331,6 +331,17 @@ whole turn, never with a tool call that has no result, so the session reopens an
 message. Load the session, see that `lastRunEnded()` is empty, reopen it under the same id, then
 `send` a continuation of your choosing, or record the run as abandoned and send nothing.
 
+**Querying stored session logs and opt-in retrieval tools.** `InMemorySessionStore`,
+`FileSessionStore` and `PgSessionStore` also implement the segregated `SessionLogQuery` interface
+(`listSessions`, `readSlice`, `search`), strictly scoped by `Principal` and reading full
+append-only logs including entries written before compaction (`HistoryReplaced`). To let the model
+search and read historical slices on demand, attach `SessionHistoryTools.bindings(store)`
+(`Scope.CURRENT_SESSION` — `SessionSearch` and `SessionRead` bound to the active session for
+post-compaction recall) or `SessionHistoryTools.bindings(store, Scope.PRINCIPAL_SESSIONS)` (adds
+`SessionList` and cross-session recall scoped strictly to `SessionContext.principal()`). All three
+tools are `ToolCategory.READ` and `concurrencySafe`, redacting registered secrets before matching
+or slicing so neither partial secrets nor secret-probe matches leak.
+
 <!-- snippet: QuickStarts#restart -->
 ```java
 var owner = new Principal("acme", "member-42");

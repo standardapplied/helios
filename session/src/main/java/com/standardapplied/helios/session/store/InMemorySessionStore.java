@@ -8,13 +8,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
- * A {@link SessionStore} that holds every session's log in this process's memory, keyed by {@code
- * (owner, sessionId)}, for tests and for sessions that need to outlive a handle but not the
- * process. {@link #append} checks and writes under one lock per store.
+ * A {@link SessionStore} and {@link SessionLogQuery} that holds every session's log in this
+ * process's memory, keyed by {@code (owner, sessionId)}, for tests and for sessions that need to
+ * outlive a handle but not the process. {@link #append} checks and writes under one lock per store.
  */
-public final class InMemorySessionStore implements SessionStore {
+public final class InMemorySessionStore implements SessionStore, SessionLogQuery {
 
   private record Key(Principal owner, String sessionId) {}
 
@@ -72,6 +73,74 @@ public final class InMemorySessionStore implements SessionStore {
     synchronized (logs) {
       return logs.remove(key) != null;
     }
+  }
+
+  @Override
+  public List<SessionSummary> listSessions(Principal owner, int limit) {
+    Objects.requireNonNull(owner, "owner must not be null");
+    SessionLogQuery.requireValidLimit(limit);
+    var summaries = new ArrayList<SessionSummary>();
+    synchronized (logs) {
+      for (var entry : logs.entrySet()) {
+        if (entry.getKey().owner().equals(owner)) {
+          SessionLogScanner.summarize(entry.getKey().sessionId(), entry.getValue())
+              .ifPresent(summaries::add);
+        }
+      }
+    }
+    return summaries.stream().sorted(SessionSummary.RECENT_FIRST).limit(limit).toList();
+  }
+
+  @Override
+  public List<SequencedEntry> readSlice(
+      Principal owner, String sessionId, long fromSeq, int limit) {
+    var key = key(owner, sessionId);
+    SessionLogQuery.requireValidFromSeq(fromSeq);
+    SessionLogQuery.requireValidLimit(limit);
+    synchronized (logs) {
+      var log = logs.get(key);
+      if (log == null || log.isEmpty()) {
+        return List.of();
+      }
+      return SessionLogScanner.slice(log, fromSeq, limit);
+    }
+  }
+
+  @Override
+  public List<SessionSearchHit> search(
+      Principal owner, Optional<String> sessionId, String query, int limit) {
+    Objects.requireNonNull(owner, "owner must not be null");
+    Objects.requireNonNull(sessionId, "sessionId must not be null");
+    sessionId.ifPresent(SessionStore::requireValidId);
+    SessionLogQuery.requireValidQuery(query);
+    SessionLogQuery.requireValidLimit(limit);
+    var snapshot = snapshotOwnerLogs(owner, sessionId);
+    var hits = new ArrayList<SessionSearchHit>();
+    for (var session : snapshot.entrySet()) {
+      SessionLogScanner.collectHits(session.getKey(), session.getValue(), query, hits);
+    }
+    return hits.stream().sorted(SessionSearchHit.RECENT_FIRST).limit(limit).toList();
+  }
+
+  private Map<String, List<SessionEntry>> snapshotOwnerLogs(
+      Principal owner, Optional<String> sessionId) {
+    var snapshot = new HashMap<String, List<SessionEntry>>();
+    synchronized (logs) {
+      if (sessionId.isPresent()) {
+        var sid = sessionId.orElseThrow();
+        var list = logs.get(new Key(owner, sid));
+        if (list != null && !list.isEmpty()) {
+          snapshot.put(sid, List.copyOf(list));
+        }
+        return snapshot;
+      }
+      for (var entry : logs.entrySet()) {
+        if (entry.getKey().owner().equals(owner) && !entry.getValue().isEmpty()) {
+          snapshot.put(entry.getKey().sessionId(), List.copyOf(entry.getValue()));
+        }
+      }
+    }
+    return snapshot;
   }
 
   private static Key key(Principal owner, String sessionId) {

@@ -9,15 +9,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.model.Message;
+import com.standardapplied.helios.session.test.SessionLogQueryContract;
 import com.standardapplied.helios.session.test.SessionStoreContract;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-final class InMemorySessionStoreTest extends SessionStoreContract {
+final class InMemorySessionStoreTest extends SessionStoreContract
+    implements SessionLogQueryContract {
 
   @Override
   protected SessionStore store() {
     return new InMemorySessionStore();
+  }
+
+  @Override
+  public SessionStore queryableStore() {
+    return store();
   }
 
   @Test

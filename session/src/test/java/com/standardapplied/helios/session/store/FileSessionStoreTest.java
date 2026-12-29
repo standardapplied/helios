@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.model.Message;
 import com.standardapplied.helios.core.test.Await;
+import com.standardapplied.helios.session.test.SessionLogQueryContract;
 import com.standardapplied.helios.session.test.SessionStoreContract;
 import java.io.IOException;
 import java.nio.file.FileSystems;
@@ -26,13 +27,18 @@ import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-final class FileSessionStoreTest extends SessionStoreContract {
+final class FileSessionStoreTest extends SessionStoreContract implements SessionLogQueryContract {
 
   @TempDir Path temp;
 
   @Override
   protected SessionStore store() {
     return FileSessionStore.of(directory());
+  }
+
+  @Override
+  public SessionStore queryableStore() {
+    return store();
   }
 
   private Path directory() {
@@ -431,6 +437,27 @@ final class FileSessionStoreTest extends SessionStoreContract {
     var file = store.path(exotic, SID);
     assertTrue(file.startsWith(directory()));
     assertEquals(List.of(Message.user("safe")), store.load(exotic, SID).history());
+  }
+
+  @Test
+  void listSessionsSkipsNonJsonlOrInvalidFilesAndRefusesSymlinks() throws IOException {
+    var store = FileSessionStore.of(directory());
+    store.append(OWNER, SID, 0, List.of(added(Message.user("hello"))));
+    var ownerDir = file(store).getParent();
+    Files.writeString(ownerDir.resolve("notes.txt"), "ignored");
+    Files.writeString(ownerDir.resolve(".hidden.jsonl"), "ignored");
+    Files.createDirectories(ownerDir.resolve("subdir.jsonl"));
+
+    var listed = store.listSessions(OWNER, 10);
+    assertEquals(1, listed.size());
+    assertEquals(SID, listed.getFirst().sessionId());
+
+    var elsewhere = Files.writeString(temp.resolve("link-target.jsonl"), "");
+    Files.createSymbolicLink(ownerDir.resolve("linked.jsonl"), elsewhere);
+    assertThrows(SessionStoreException.class, () -> store.listSessions(OWNER, 10));
+    assertThrows(
+        SessionStoreException.class,
+        () -> store.search(OWNER, java.util.Optional.empty(), "hello", 10));
   }
 
   /** Both a load and another store's append fail, naming the file and line 2. */

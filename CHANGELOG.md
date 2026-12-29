@@ -6,6 +6,12 @@ All notable changes to Helios are documented here. Versions follow [SemVer](http
 
 ### Added
 
+- `session.store.SessionLogQuery` (segregated read-only query SPI implemented by
+  `InMemorySessionStore`, `FileSessionStore`, and `PgSessionStore`) with `listSessions`,
+  `readSlice`, and `search` — strictly scoped by `Principal` and reading full pre-compaction logs —
+  plus value types `SessionSummary`, `SequencedEntry`, and `SessionSearchHit`, and opt-in
+  concurrency-safe retrieval tools `SessionHistoryTools` (`SessionList`, `SessionSearch`,
+  `SessionRead`) with `Scope.CURRENT_SESSION` (default) and `Scope.PRINCIPAL_SESSIONS`.
 - Parallel dispatch for contiguous concurrency-safe tool calls in one model turn, bounded by
   `SessionLimits.maxConcurrentToolCalls()` (`Builder.withMaxConcurrentToolCalls(int)`, default `8`,
   `1` for strictly serial dispatch). `ToolBinding.Builder.withConcurrencySafe(boolean)` defaults to
