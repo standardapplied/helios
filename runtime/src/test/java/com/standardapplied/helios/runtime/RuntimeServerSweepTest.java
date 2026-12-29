@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.test.Await;
 import com.standardapplied.helios.session.SessionOptions;
 import com.standardapplied.helios.testing.ScriptedModel;
@@ -146,6 +147,7 @@ final class RuntimeServerSweepTest {
                 SessionOptions.newBuilder()
                     .withModel(ScriptedModel.newBuilder().withTextTurn("x").build())
                     .withSessionId("s1")
+                    .withPrincipal(ALICE)
                     .build(),
                 ALICE);
     session.onClose = closed::countDown;

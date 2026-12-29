@@ -12,6 +12,7 @@ import com.standardapplied.helios.anthropic.AnthropicModelId;
 import com.standardapplied.helios.anthropic.AnthropicPricing;
 import com.standardapplied.helios.anthropic.AnthropicProvider;
 import com.standardapplied.helios.anthropic.CachePolicy;
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.model.Message;
 import com.standardapplied.helios.core.model.ModelConfig;
 import com.standardapplied.helios.core.model.Reasoning;
@@ -214,7 +215,7 @@ final class Claude55AgentSessionIntegrationTest {
           "My project's code name is Heliotrope. Read profile p7 with get_profile, then reason"
               + " carefully about whether that person fits a climate-hardware seed round, and tell"
               + " me in one sentence.");
-      var stored = store.load("live-stored-chat").history();
+      var stored = store.load(Principal.local(), "live-stored-chat").history();
       requests.clear();
       runOnce(options, "What is my project's code name?");
 

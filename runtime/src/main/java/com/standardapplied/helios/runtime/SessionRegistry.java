@@ -4,6 +4,7 @@
  */
 package com.standardapplied.helios.runtime;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.session.AgentSession;
 import com.standardapplied.helios.session.SessionOptions;
 import java.time.Clock;
@@ -122,11 +123,13 @@ public final class SessionRegistry {
    * Capacity is taken before the factory runs and given back if it fails. A duplicate id is
    * rejected before anything is registered, so an existing session's owner is never replaced.
    *
-   * @param options the composition record; non-null
+   * @param options the composition record; non-null, with {@link SessionOptions#principal()} equal
+   *     to {@code owner}
    * @param owner the principal the session belongs to; non-null
    * @return the freshly-opened session, with no run
    * @throws NullPointerException if {@code options} or {@code owner} is null, or the factory
    *     returned null
+   * @throws IllegalArgumentException if {@code options.principal()} does not equal {@code owner}
    * @throws SessionCapacityException if a cap is reached and no idle session of {@code owner} can
    *     make room
    * @throws IllegalStateException if a session with the same id is already registered
@@ -135,6 +138,11 @@ public final class SessionRegistry {
    */
   public AgentSession create(SessionOptions options, Principal owner) {
     Objects.requireNonNull(options, "options must not be null");
+    Objects.requireNonNull(owner, "owner must not be null");
+    if (!options.principal().equals(owner)) {
+      throw new IllegalArgumentException(
+          "session options principal " + options.principal() + " does not match owner " + owner);
+    }
     try (var reservation = reserve(owner)) {
       return reservation.register(options);
     }

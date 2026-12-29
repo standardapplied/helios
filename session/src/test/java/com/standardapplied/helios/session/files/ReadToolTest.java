@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.common.SecretRegistry;
 import com.standardapplied.helios.core.model.CancellationToken;
 import com.standardapplied.helios.core.tool.SessionContext;
@@ -606,7 +607,12 @@ final class ReadToolTest {
         tmp.resolve("long.txt"), kept + secret + " tail\nshort sk-test-\n", StandardCharsets.UTF_8);
     var ctx =
         new ToolContext(
-            new SessionContext("read-cut", new CancellationToken(), Clock.systemUTC(), registry),
+            new SessionContext(
+                "read-cut",
+                Principal.local(),
+                new CancellationToken(),
+                Clock.systemUTC(),
+                registry),
             new CancellationToken(),
             Duration.ofDays(1),
             key -> false);

@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.common.SecretRegistry;
 import com.standardapplied.helios.core.model.Message;
 import com.standardapplied.helios.core.model.ToolCall;
@@ -79,7 +80,7 @@ final class DurableSessionTest {
             options(first, store).withSystemPrompt("old").withTools(List.of(echo())).build())) {
       Await.value("run 1", session.send("first"));
     }
-    var stored = store.load(SID).history();
+    var stored = store.load(Principal.local(), SID).history();
     var second = ScriptedModel.newBuilder().withTextTurn("two").build();
     try (var session = AgentSession.open(options(second, store).withSystemPrompt("new").build())) {
       Await.value("run 2", session.send("second"));
@@ -101,7 +102,7 @@ final class DurableSessionTest {
     expected.add(Message.user("second"));
     assertEquals(expected, second.calls().getFirst());
     assertEquals(List.of(Message.system("new"), Message.user("hello")), other.calls().getFirst());
-    var reopened = store.load(SID).history();
+    var reopened = store.load(Principal.local(), SID).history();
     assertEquals(expected.subList(1, expected.size()), reopened.subList(0, reopened.size() - 1));
     assertEquals("two", reopened.getLast().content());
   }
@@ -143,7 +144,7 @@ final class DurableSessionTest {
             Message.assistant("one"),
             Message.user("second"),
             Message.assistant("two")),
-        store.load(SID).history());
+        store.load(Principal.local(), SID).history());
   }
 
   // ── 2. write rule ────────────────────────────────────────────────────────
@@ -173,7 +174,7 @@ final class DurableSessionTest {
     var last = model.calls().getLast();
     var expected = new ArrayList<>(last.subList(1, last.size()));
     expected.add(Message.assistant("done"));
-    assertEquals(expected, store.load(SID).history());
+    assertEquals(expected, store.load(Principal.local(), SID).history());
   }
 
   @Test
@@ -227,7 +228,7 @@ final class DurableSessionTest {
             Message.assistant("two"),
             Message.user("third"),
             Message.assistant("three")),
-        store.load(SID).history());
+        store.load(Principal.local(), SID).history());
   }
 
   @Test
@@ -271,8 +272,8 @@ final class DurableSessionTest {
           assertInstanceOf(ResultMessage.ErrorDuringExecution.class, terminal).error().kind());
     }
     assertEquals(List.of(List.of("ended ErrorDuringExecution")), store.shapes());
-    var ended = store.load(SID).lastRunEnded().orElseThrow();
-    assertEquals(List.of(), store.load(SID).history());
+    var ended = store.load(Principal.local(), SID).lastRunEnded().orElseThrow();
+    assertEquals(List.of(), store.load(Principal.local(), SID).history());
     assertEquals(store.batches.getFirst().getFirst(), ended);
   }
 
@@ -302,7 +303,8 @@ final class DurableSessionTest {
       assertEquals(1, provider.ends.get());
     }
     assertEquals(
-        List.of("a", "a reply"), store.load(SID).history().stream().map(Message::content).toList());
+        List.of("a", "a reply"),
+        store.load(Principal.local(), SID).history().stream().map(Message::content).toList());
   }
 
   // ── 5. store failures ────────────────────────────────────────────────────
@@ -353,7 +355,7 @@ final class DurableSessionTest {
 
       assertEquals(List.of("SessionStoreFailed", "full"), List.of(error.kind(), error.message()));
     }
-    assertEquals(new StoredSession(SID, 0, List.of()), store.load(SID));
+    assertEquals(new StoredSession(SID, 0, List.of()), store.load(Principal.local(), SID));
   }
 
   @Test
@@ -395,7 +397,7 @@ final class DurableSessionTest {
     var store =
         new RecordingStore() {
           @Override
-          public StoredSession load(String sessionId) {
+          public StoredSession load(Principal owner, String sessionId) {
             throw failure;
           }
         };
@@ -423,7 +425,9 @@ final class DurableSessionTest {
 
     assertEquals(
         List.of(List.of("USER", "ASSISTANT", "TOOL", "TOOL", "ended Success")), store.shapes());
-    assertEquals(List.of(notRun(ECHO), notRun(ECHO_TWO)), store.load(SID).history().subList(2, 4));
+    assertEquals(
+        List.of(notRun(ECHO), notRun(ECHO_TWO)),
+        store.load(Principal.local(), SID).history().subList(2, 4));
   }
 
   @Test
@@ -455,6 +459,7 @@ final class DurableSessionTest {
     var store = new RecordingStore();
     var at = Instant.parse("2026-10-27T10:00:00Z");
     store.inner.append(
+        Principal.local(),
         SID,
         0,
         List.of(

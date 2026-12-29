@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.model.ToolCall;
 import com.standardapplied.helios.core.test.Await;
 import com.standardapplied.helios.core.tool.Tool;
@@ -14,15 +15,11 @@ import com.standardapplied.helios.session.SessionOptions;
 import com.standardapplied.helios.session.tools.ToolBinding;
 import com.standardapplied.helios.session.tools.ToolCategory;
 import com.standardapplied.helios.testing.ScriptedModel;
-import io.helidon.http.HeaderNames;
-import io.helidon.webserver.http.ServerRequest;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -74,6 +71,7 @@ final class AgentHttpServiceAuthorizationTest {
           "revoked",
           new Authentication(ALICE, Duration.ofDays(1), CompletableFuture.completedFuture(null)));
   private final AtomicReference<String> hijackedId = new AtomicReference<>();
+  private final AtomicReference<Principal> hijackedPrincipal = new AtomicReference<>();
   private final AtomicReference<Runnable> duringFactory = new AtomicReference<>(() -> {});
   private final SessionRegistry registry = SessionRegistry.inMemory();
   private RuntimeServer server;
@@ -84,7 +82,7 @@ final class AgentHttpServiceAuthorizationTest {
         RuntimeServer.builder()
             .withRegistry(registry)
             .withOptionsFactory(this::options)
-            .withAuthenticator(new TestAuthenticator(this::authenticate))
+            .withAuthenticator(TestAuthenticator.bearer(identities))
             .build();
   }
 
@@ -149,11 +147,11 @@ final class AgentHttpServiceAuthorizationTest {
           "Bearer expired",
           "Bearer revoked"
         };
-    var routes = new ArrayList<>(sessionRoutes(sessionId));
-    routes.add(new Route("POST", "/sessions", "{}"));
-
     for (var credential : credentials) {
-      for (var route : routes) {
+      assertUnauthenticated(
+          sendAuthorization(new Route("POST", "/sessions", "{}"), credential),
+          credential + " POST /sessions");
+      for (var route : sessionRoutes(sessionId)) {
         assertUnauthenticated(sendAuthorization(route, credential), credential + " " + route);
       }
     }
@@ -261,6 +259,21 @@ final class AgentHttpServiceAuthorizationTest {
     assertEquals(0, registry.size());
   }
 
+  @Test
+  void aFactoryReturningAnotherPrincipalsOptionsIsRefused() throws Exception {
+    hijackedPrincipal.set(new Principal("acme", "bob"));
+
+    var resp = send("POST", "/sessions", "alice");
+
+    assertEquals(500, resp.statusCode(), resp::body);
+    assertEquals(0, registry.size());
+
+    hijackedPrincipal.set(null);
+    var sessionId = create("alice");
+    assertEquals(1, registry.size());
+    assertTrue(registry.find(sessionId, new Principal("acme", "alice")).isPresent());
+  }
+
   private static void assertUnauthenticated(HttpResponse<String> resp, String context) {
     assertEquals(401, resp.statusCode(), context);
     assertEquals(UNAUTHENTICATED, resp.body(), context);
@@ -268,14 +281,6 @@ final class AgentHttpServiceAuthorizationTest {
         List.of(TestAuthenticator.CHALLENGE),
         resp.headers().allValues("WWW-Authenticate"),
         context);
-  }
-
-  private Optional<Authentication> authenticate(ServerRequest request) {
-    return request
-        .headers()
-        .first(HeaderNames.AUTHORIZATION)
-        .filter(header -> header.startsWith("Bearer "))
-        .map(header -> identities.get(header.substring("Bearer ".length())));
   }
 
   private SessionOptions options(SessionRequest request) {
@@ -292,6 +297,7 @@ final class AgentHttpServiceAuthorizationTest {
     return SessionOptions.newBuilder()
         .withModel(model)
         .withSessionId(Optional.ofNullable(hijackedId.get()).orElse(request.sessionId()))
+        .withPrincipal(Optional.ofNullable(hijackedPrincipal.get()).orElse(request.owner()))
         .withTools(List.of(ToolBinding.newBuilder(probe).withCategory(ToolCategory.READ).build()))
         .build();
   }
@@ -342,7 +348,7 @@ final class AgentHttpServiceAuthorizationTest {
 
   private HttpResponse<String> sendAuthorization(Route route, String authorization)
       throws Exception {
-    return http.send(request(route, authorization), BodyHandlers.ofString());
+    return http.send(request(route, authorization), HttpResponse.BodyHandlers.ofString());
   }
 
   private HttpRequest request(Route route, String authorization) {
@@ -369,7 +375,7 @@ final class AgentHttpServiceAuthorizationTest {
         http.send(
             request(
                 new Route("GET", "/sessions/" + sessionId + "/events", null), "Bearer " + token),
-            BodyHandlers.ofLines());
+            HttpResponse.BodyHandlers.ofLines());
     assertEquals(200, resp.statusCode());
     var lines = resp.body().iterator();
     var ready =

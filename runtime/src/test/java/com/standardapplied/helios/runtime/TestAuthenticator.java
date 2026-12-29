@@ -2,7 +2,9 @@
 
 package com.standardapplied.helios.runtime;
 
+import io.helidon.http.HeaderNames;
 import io.helidon.webserver.http.ServerRequest;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 
@@ -23,6 +25,17 @@ record TestAuthenticator(
 
   TestAuthenticator(Function<ServerRequest, Optional<Authentication>> verifier) {
     this(verifier, CHALLENGE);
+  }
+
+  /** An authenticator that resolves {@code Authorization: Bearer <token>} from {@code tokens}. */
+  static TestAuthenticator bearer(Map<String, Authentication> tokens) {
+    return new TestAuthenticator(
+        request ->
+            request
+                .headers()
+                .first(HeaderNames.AUTHORIZATION)
+                .filter(header -> header.startsWith("Bearer "))
+                .map(header -> tokens.get(header.substring("Bearer ".length()))));
   }
 
   @Override

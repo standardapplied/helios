@@ -3,6 +3,7 @@
 package com.standardapplied.helios.session.loop;
 
 import com.standardapplied.helios.core.common.CostCalculator;
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.common.SecretRegistry;
 import com.standardapplied.helios.core.context.TokenCounter;
 import com.standardapplied.helios.core.model.CancellationToken;
@@ -46,7 +47,7 @@ final class LoopFixture {
   /** A tool dispatch over {@code tools} in a session whose secret registry is {@code secrets}. */
   ToolDispatch dispatch(ToolRegistry tools, SecretRegistry secrets) {
     return new ToolDispatch(
-        new SessionContext(sessionId, new CancellationToken(), clock, secrets),
+        new SessionContext(sessionId, Principal.local(), new CancellationToken(), clock, secrets),
         tools,
         new SessionEnding("test", new CancellationToken()));
   }

@@ -2,6 +2,7 @@
 
 package com.standardapplied.helios.session.loop;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.common.Redactor;
 import com.standardapplied.helios.core.model.Message;
 import com.standardapplied.helios.core.model.Role;
@@ -14,6 +15,7 @@ import com.standardapplied.helios.session.store.SessionStoreException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletionException;
 
@@ -37,13 +39,15 @@ import java.util.concurrent.CompletionException;
 public final class StoredHistory {
 
   private final Optional<SessionStore> store;
+  private final Principal owner;
   private long lastSeq;
   private int stored;
   private long replacements;
   private volatile boolean refused;
 
-  private StoredHistory(Optional<SessionStore> store) {
+  private StoredHistory(Optional<SessionStore> store, Principal owner) {
     this.store = store;
+    this.owner = owner;
   }
 
   /**
@@ -52,7 +56,7 @@ public final class StoredHistory {
    * @return a history that is never stored
    */
   public static StoredHistory none() {
-    return new StoredHistory(Optional.empty());
+    return new StoredHistory(Optional.empty(), null);
   }
 
   /**
@@ -60,13 +64,16 @@ public final class StoredHistory {
    * (the system prompt), and keep the store's last sequence number.
    *
    * @param store the session's store; non-null
+   * @param owner the verified principal owning the session; non-null
    * @param session the session's own state; non-null
    * @return the stored history
    * @throws SessionStoreException if the store cannot load the session
    */
-  public static StoredHistory open(SessionStore store, SessionState session) {
-    var history = new StoredHistory(Optional.of(store));
-    var loaded = store.load(session.sessionId());
+  public static StoredHistory open(SessionStore store, Principal owner, SessionState session) {
+    Objects.requireNonNull(store, "store must not be null");
+    Objects.requireNonNull(owner, "owner must not be null");
+    var history = new StoredHistory(Optional.of(store), owner);
+    var loaded = store.load(owner, session.sessionId());
     loaded.history().forEach(session.history()::append);
     history.lastSeq = loaded.lastSeq();
     history.stored = session.history().snapshot().size();
@@ -142,7 +149,7 @@ public final class StoredHistory {
 
   private void append(SessionStore store, String sessionId, List<SessionEntry> entries) {
     try {
-      store.append(sessionId, lastSeq, entries);
+      store.append(owner, sessionId, lastSeq, entries);
     } catch (SessionStoreException e) {
       refused = true;
       throw e;

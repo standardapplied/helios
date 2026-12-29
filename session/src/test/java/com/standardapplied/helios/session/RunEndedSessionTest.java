@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 import com.standardapplied.helios.core.common.CostCalculator;
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.context.TokenCounter;
 import com.standardapplied.helios.core.model.Message;
 import com.standardapplied.helios.core.model.Response.Usage;
@@ -59,7 +60,7 @@ final class RunEndedSessionTest {
     assertEquals(
         List.of(List.of("USER", "ASSISTANT", "USER"), List.of("ASSISTANT", "ended Success")),
         store.shapes());
-    var stored = store.load(SID);
+    var stored = store.load(Principal.local(), SID);
     assertEquals(
         List.of(
             Optional.empty(),
@@ -87,7 +88,7 @@ final class RunEndedSessionTest {
         "SessionStoreFailed",
         assertInstanceOf(ResultMessage.ErrorDuringExecution.class, result).error().kind());
     assertEquals(List.of(List.of("USER", "ASSISTANT", "USER")), store.shapes());
-    var stored = store.load(SID);
+    var stored = store.load(Principal.local(), SID);
     assertEquals(Optional.empty(), stored.lastRunEnded());
     assertEquals(
         List.of(
@@ -123,7 +124,7 @@ final class RunEndedSessionTest {
     var error = assertInstanceOf(ResultMessage.ErrorDuringExecution.class, result).error();
     assertEquals(List.of("SessionStoreFailed", "full"), List.of(error.kind(), error.message()));
     assertEquals(List.of(List.of("USER", "ASSISTANT", "TOOL")), store.shapes());
-    var stored = store.load(SID);
+    var stored = store.load(Principal.local(), SID);
     assertEquals(Optional.empty(), stored.lastRunEnded());
     assertEquals(Role.TOOL, stored.history().getLast().role());
   }
@@ -211,7 +212,7 @@ final class RunEndedSessionTest {
     try (var session =
         AgentSession.open(options(model).withLimits(limits).withTokenCounter(counter).build())) {
       var first = Await.value("run 1", session.send("first"));
-      var stored = store.load(SID);
+      var stored = store.load(Principal.local(), SID);
       firstEnded = stored.lastRunEnded().orElseThrow();
       firstHistory = stored.history();
       assertEquals(first.runId(), firstEnded.runId());
@@ -266,7 +267,7 @@ final class RunEndedSessionTest {
         Optional.of(
             new SessionEntry.RunEnded(
                 result.runId(), now.get(), "ErrorMaxBudgetUsd", Optional.empty())),
-        store.load(SID).lastRunEnded());
+        store.load(Principal.local(), SID).lastRunEnded());
     assertEquals(
         List.of(List.of("replaced"), List.of("ASSISTANT", "ended ErrorMaxBudgetUsd")),
         store.shapes());
@@ -281,7 +282,7 @@ final class RunEndedSessionTest {
 
     var result = sent(options(model).withHook(stopping));
 
-    var stored = store.load(SID);
+    var stored = store.load(Principal.local(), SID);
     assertEquals(
         Optional.of(
             new SessionEntry.RunEnded(
@@ -303,7 +304,7 @@ final class RunEndedSessionTest {
         Optional.of(
             new SessionEntry.RunEnded(
                 result.runId(), now.get(), "Success", Optional.of("handled"))),
-        store.load(SID).lastRunEnded());
+        store.load(Principal.local(), SID).lastRunEnded());
   }
 
   @Test
@@ -316,7 +317,7 @@ final class RunEndedSessionTest {
       second = Await.value("the second run", session.send("two"));
     }
 
-    var stored = store.load(SID);
+    var stored = store.load(Principal.local(), SID);
     assertEquals(
         Optional.of(
             new SessionEntry.RunEnded(second.runId(), now.get(), "Success", Optional.of(""))),
@@ -338,7 +339,7 @@ final class RunEndedSessionTest {
     PreModelTurnHook observing =
         (history, ctx) -> {
           if (ctx.turnIndex() == 2) {
-            storedBeforeSecondCall.set(store.load(SID).history());
+            storedBeforeSecondCall.set(store.load(Principal.local(), SID).history());
           }
           return HookOutcome.cont();
         };
@@ -355,7 +356,7 @@ final class RunEndedSessionTest {
     assertEquals(beforeSecondCall, model.calls().getLast());
     assertEquals(
         List.of(Message.user("go"), Message.assistant("draft"), inject, Message.assistant("final")),
-        store.load(SID).history());
+        store.load(Principal.local(), SID).history());
   }
 
   @Test
@@ -380,7 +381,7 @@ final class RunEndedSessionTest {
     var request = model.calls().getLast();
     assertEquals(
         List.of(Message.user("from the caller"), injected("from the hook")), request.subList(2, 4));
-    assertEquals(request, store.load(SID).history().subList(0, 4));
+    assertEquals(request, store.load(Principal.local(), SID).history().subList(0, 4));
   }
 
   // ── compaction ──────────────────────────────────────────────────────────
@@ -409,7 +410,7 @@ final class RunEndedSessionTest {
     assertEquals(
         Optional.of(
             new SessionEntry.RunEnded(result.runId(), now.get(), "Success", Optional.of(VALID))),
-        store.load(SID).lastRunEnded());
+        store.load(Principal.local(), SID).lastRunEnded());
   }
 
   @Test
@@ -422,7 +423,7 @@ final class RunEndedSessionTest {
 
     var result = sent(structured(correcting()).withHook(droppingTheInput));
 
-    var stored = store.load(SID);
+    var stored = store.load(Principal.local(), SID);
     assertEquals(
         List.of(
             Optional.of(MessageOrigin.REJECTED_ATTEMPT),

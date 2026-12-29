@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.model.Message;
 import com.standardapplied.helios.core.model.ToolCall;
 import com.standardapplied.helios.core.test.Await;
@@ -41,7 +42,8 @@ import org.junit.jupiter.api.Test;
 final class PgSessionStoreTest extends SessionStoreContract {
 
   private static final String LOCK_FIRST_ROW =
-      "SELECT seq FROM %s.helios_session_entries WHERE session_id = ? AND seq = 1 FOR UPDATE";
+      "SELECT seq FROM %s.helios_session_entries"
+          + " WHERE tenant = ? AND subject = ? AND session_id = ? AND seq = 1 FOR UPDATE";
 
   @BeforeEach
   void setUp() {
@@ -63,20 +65,22 @@ final class PgSessionStoreTest extends SessionStoreContract {
                 List.of(new ToolCall("call-1", "echo", Map.of("v", "\u0000"))),
                 Map.of()),
             Message.tool("call-1", "echo", "a\u0000b"));
-    store.append(SID, 0, history.stream().map(SessionStoreContract::added).toList());
+    store.append(OWNER, SID, 0, history.stream().map(SessionStoreContract::added).toList());
 
-    assertEquals(new StoredSession(SID, 2, history), store.load(SID));
+    assertEquals(new StoredSession(SID, 2, history), store.load(OWNER, SID));
   }
 
   @Test
   void aStaleAndAnAheadWriterBothConflictAndWriteNothing() {
     var store = store();
-    store.append(SID, 0, messages(3));
+    store.append(OWNER, SID, 0, messages(3));
 
     var stale =
-        assertThrows(SessionConflictException.class, () -> store.append(SID, 2, messages(1)));
+        assertThrows(
+            SessionConflictException.class, () -> store.append(OWNER, SID, 2, messages(1)));
     var ahead =
-        assertThrows(SessionConflictException.class, () -> store.append(SID, 4, messages(1)));
+        assertThrows(
+            SessionConflictException.class, () -> store.append(OWNER, SID, 4, messages(1)));
 
     assertTrue(stale.getMessage().endsWith("expected last sequence number 2, the store holds 3"));
     assertTrue(ahead.getMessage().endsWith("expected last sequence number 4, the store holds 3"));
@@ -86,38 +90,48 @@ final class PgSessionStoreTest extends SessionStoreContract {
   @Test
   void loadReadsFromTheLastReplacementThroughThePartialIndex() {
     var store = store();
-    store.append(SID, 0, messages(500));
-    store.append(SID, 500, List.of(replaced(Message.user("summary"))));
-    store.append(SID, 501, List.of(added(Message.user("x")), added(Message.assistant("y"))));
+    store.append(OWNER, SID, 0, messages(500));
+    store.append(OWNER, SID, 500, List.of(replaced(Message.user("summary"))));
+    store.append(OWNER, SID, 501, List.of(added(Message.user("x")), added(Message.assistant("y"))));
     PgTestSupport.dbClient().execute().dml("ANALYZE helios_session_entries");
 
     var plan =
         PgTestSupport.dbClient()
             .execute()
-            .query("EXPLAIN " + PgTestSupport.pgConfig().qualify(SessionEntrySql.LOAD), SID, SID)
+            .query(
+                "EXPLAIN " + PgTestSupport.pgConfig().qualify(SessionEntrySql.LOAD),
+                OWNER.tenant(),
+                OWNER.subject(),
+                SID,
+                OWNER.tenant(),
+                OWNER.subject(),
+                SID)
             .map(row -> row.column("QUERY PLAN").getString())
             .collect(Collectors.joining("\n"));
 
     assertEquals(
         new StoredSession(
             SID, 503, List.of(Message.user("summary"), Message.user("x"), Message.assistant("y"))),
-        store.load(SID));
+        store.load(OWNER, SID));
     assertTrue(plan.contains("idx_helios_session_entries_replaced"), plan);
   }
 
   @Test
-  void entriesAreTheWholeLogAndDeleteRemovesIt() {
+  void entriesAreTheWholeLogAndDeleteRemovesOnlyThatOwnersSession() {
     var store = new PgSessionStore(PgTestSupport.pgConfig());
+    var other = new Principal("acme", "bob");
     var log =
         List.of(added(Message.user("a")), replaced(Message.user("s")), added(Message.user("b")));
-    store.append(SID, 0, log);
-    store.append("chat-2", 0, messages(1));
+    store.append(OWNER, SID, 0, log);
+    store.append(OWNER, "chat-2", 0, messages(1));
+    store.append(other, SID, 0, messages(2));
 
-    assertEquals(log, store.entries(SID));
-    assertTrue(store.delete(SID));
-    assertFalse(store.delete(SID));
-    assertEquals(List.of(), store.entries(SID));
-    assertEquals(1, store.load("chat-2").lastSeq());
+    assertEquals(log, store.entries(OWNER, SID));
+    assertTrue(store.delete(OWNER, SID));
+    assertFalse(store.delete(OWNER, SID));
+    assertEquals(List.of(), store.entries(OWNER, SID));
+    assertEquals(1, store.load(OWNER, "chat-2").lastSeq());
+    assertEquals(2, store.load(other, SID).lastSeq());
   }
 
   @Test
@@ -125,12 +139,19 @@ final class PgSessionStoreTest extends SessionStoreContract {
     var ended =
         new SessionEntry.RunEnded(
             "run-1", Instant.parse("2026-10-27T10:00:00Z"), "Success", Optional.of("done"));
-    store().append(SID, 0, List.of(added(Message.user("a")), replaced(Message.user("s")), ended));
+    store()
+        .append(
+            OWNER, SID, 0, List.of(added(Message.user("a")), replaced(Message.user("s")), ended));
 
     var types =
         PgTestSupport.dbClient()
             .execute()
-            .query("SELECT type FROM helios_session_entries WHERE session_id = ? ORDER BY seq", SID)
+            .query(
+                "SELECT type FROM helios_session_entries"
+                    + " WHERE tenant = ? AND subject = ? AND session_id = ? ORDER BY seq",
+                OWNER.tenant(),
+                OWNER.subject(),
+                SID)
             .map(row -> row.column("type").getString())
             .toList();
 
@@ -138,11 +159,13 @@ final class PgSessionStoreTest extends SessionStoreContract {
   }
 
   @Test
-  void theAdministrativeMethodsRejectAnIdOutsideTheRule() {
+  void theAdministrativeMethodsRejectAnInvalidOwnerOrId() {
     var store = new PgSessionStore(PgTestSupport.pgConfig());
 
-    assertThrows(IllegalArgumentException.class, () -> store.entries("../escape"));
-    assertThrows(IllegalArgumentException.class, () -> store.delete("../escape"));
+    assertThrows(NullPointerException.class, () -> store.entries(null, SID));
+    assertThrows(NullPointerException.class, () -> store.delete(null, SID));
+    assertThrows(IllegalArgumentException.class, () -> store.entries(OWNER, "../escape"));
+    assertThrows(IllegalArgumentException.class, () -> store.delete(OWNER, "../escape"));
   }
 
   @Test
@@ -172,7 +195,7 @@ final class PgSessionStoreTest extends SessionStoreContract {
   @Test
   void aDeletionWaitsForAnAppendInProgressAndRemovesItsRowsToo() {
     var store = new PgSessionStore(PgTestSupport.pgConfig());
-    store.append(SID, 0, messages(3));
+    store.append(OWNER, SID, 0, messages(3));
     var holder = PgTestSupport.dbClient().transaction();
     holder.dml(PgTestSupport.pgConfig().qualify(SessionEntrySql.INSERT), row(5));
     var append = appendInBackground(store, 3, 2);
@@ -190,9 +213,10 @@ final class PgSessionStoreTest extends SessionStoreContract {
   @Test
   void anAppendWaitsForADeletionInProgressAndThenConflicts() {
     var store = new PgSessionStore(PgTestSupport.pgConfig());
-    store.append(SID, 0, messages(3));
+    store.append(OWNER, SID, 0, messages(3));
     var holder = PgTestSupport.dbClient().transaction();
-    holder.get(PgTestSupport.pgConfig().qualify(LOCK_FIRST_ROW), SID);
+    holder.get(
+        PgTestSupport.pgConfig().qualify(LOCK_FIRST_ROW), OWNER.tenant(), OWNER.subject(), SID);
     var delete = deleteInBackground(store);
     awaitLockWaiters(1, delete);
     var append = appendInBackground(store, 3, 1);
@@ -217,10 +241,11 @@ final class PgSessionStoreTest extends SessionStoreContract {
                 .withSchema("absent")
                 .build());
 
-    var load = assertThrows(SessionStoreException.class, () -> store.load(SID));
-    var entries = assertThrows(SessionStoreException.class, () -> store.entries(SID));
-    var append = assertThrows(SessionStoreException.class, () -> store.append(SID, 0, messages(1)));
-    var delete = assertThrows(SessionStoreException.class, () -> store.delete(SID));
+    var load = assertThrows(SessionStoreException.class, () -> store.load(OWNER, SID));
+    var entries = assertThrows(SessionStoreException.class, () -> store.entries(OWNER, SID));
+    var append =
+        assertThrows(SessionStoreException.class, () -> store.append(OWNER, SID, 0, messages(1)));
+    var delete = assertThrows(SessionStoreException.class, () -> store.delete(OWNER, SID));
 
     assertEquals("cannot read session " + SID, load.getMessage());
     assertEquals("cannot read session " + SID, entries.getMessage());
@@ -241,7 +266,7 @@ final class PgSessionStoreTest extends SessionStoreContract {
       Await.value("run 2", session.send("second"));
     }
 
-    var stored = new PgSessionStore(PgTestSupport.pgConfig()).entries(SID);
+    var stored = new PgSessionStore(PgTestSupport.pgConfig()).entries(OWNER, SID);
     var firstRun =
         stored.subList(0, 2).stream()
             .map(entry -> ((SessionEntry.MessageAdded) entry).message())
@@ -284,6 +309,7 @@ final class PgSessionStoreTest extends SessionStoreContract {
     return SessionOptions.newBuilder()
         .withModel(model)
         .withSessionId(SID)
+        .withPrincipal(OWNER)
         .withStore(new PgSessionStore(PgTestSupport.pgConfig()))
         .build();
   }
@@ -295,6 +321,8 @@ final class PgSessionStoreTest extends SessionStoreContract {
   private static Object[] row(long seq) {
     var entry = added(Message.user("held"));
     return new Object[] {
+      OWNER.tenant(),
+      OWNER.subject(),
       SID,
       seq,
       "message",
@@ -307,13 +335,13 @@ final class PgSessionStoreTest extends SessionStoreContract {
   private static CompletableFuture<Void> appendInBackground(
       PgSessionStore store, long expectedLastSeq, int count) {
     return CompletableFuture.runAsync(
-        () -> store.append(SID, expectedLastSeq, messages(count)),
+        () -> store.append(OWNER, SID, expectedLastSeq, messages(count)),
         task -> Thread.ofVirtual().start(task));
   }
 
   private static CompletableFuture<Boolean> deleteInBackground(PgSessionStore store) {
     return CompletableFuture.supplyAsync(
-        () -> store.delete(SID), task -> Thread.ofVirtual().start(task));
+        () -> store.delete(OWNER, SID), task -> Thread.ofVirtual().start(task));
   }
 
   /**

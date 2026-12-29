@@ -3,6 +3,7 @@
 package com.standardapplied.helios.runtime;
 
 import com.standardapplied.helios.core.common.CostEstimate;
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.model.Response;
 import com.standardapplied.helios.core.schema.OutputSchema;
 import com.standardapplied.helios.session.AgentSession;
@@ -110,6 +111,11 @@ final class StubSession implements AgentSession {
   @Override
   public String sessionId() {
     return sessionId;
+  }
+
+  @Override
+  public Principal principal() {
+    return Principal.local();
   }
 
   @Override

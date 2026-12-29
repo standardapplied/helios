@@ -57,7 +57,7 @@ final class SessionFile {
    */
   Log read() {
     try (var channel = FileChannel.open(path, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
-      requireNamed(path, path.toRealPath(LinkOption.NOFOLLOW_LINKS));
+      requireNamed(path, path.toRealPath());
       return Log.parse(path, contents(channel));
     } catch (NoSuchFileException e) {
       return new Log(List.of(), 0, 0);
@@ -112,10 +112,15 @@ final class SessionFile {
       throw new SessionStoreException(
           "session file " + path + " is named " + name + " on disk, another session's file", null);
     }
+    if (!onDisk.toString().equals(path.toString())) {
+      throw new SessionStoreException(
+          "session file " + path + " resolves to " + onDisk + ", outside its owner directory",
+          null);
+    }
   }
 
   private FileLock lockNamed(FileChannel channel) throws IOException {
-    requireNamed(path, path.toRealPath(LinkOption.NOFOLLOW_LINKS));
+    requireNamed(path, path.toRealPath());
     return channel.lock();
   }
 

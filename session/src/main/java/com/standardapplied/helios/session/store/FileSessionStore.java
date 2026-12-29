@@ -2,26 +2,37 @@
 
 package com.standardapplied.helios.session.store;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+import com.standardapplied.helios.core.common.Principal;
 import java.io.IOException;
 import java.nio.file.FileSystem;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Stream;
 
 /**
- * A {@link SessionStore} that keeps each session in a JSON-lines file, {@code <sessionId>.jsonl},
- * in one directory. Each line is one batch, {@code {"seq":<first sequence number>,"entries":[…]}}
- * with each entry in {@link SessionEntryJson}'s form, ended by {@code \n}: a line is the unit of
- * atomicity. On a POSIX file system the directory is created {@code rwx------} and each file {@code
- * rw-------}, since a conversation is user data, and an existing directory that group or others can
- * write is refused, since another user could plant a conversation in it. A file is never opened
- * through a symbolic link, and one whose name on disk is not its session's (a file system that
- * ignores case gives {@code Chat} and {@code chat} one file) is refused.
+ * A {@link SessionStore} that keeps each session in a JSON-lines file, {@code
+ * <sha256(tenant)>/<sha256(subject)>/<sessionId>.jsonl}, under one directory. Partitioning by the
+ * SHA-256 digests of the owner's {@code tenant} and {@code subject} guarantees strict isolation
+ * across tenants and subjects while avoiding path-traversal or case-folding collisions on any file
+ * system. Each line is one batch, {@code {"seq":<first sequence number>,"entries":[…]}} with each
+ * entry in {@link SessionEntryJson}'s form, ended by {@code \n}: a line is the unit of atomicity.
+ * On a POSIX file system the root and owner directories are created {@code rwx------} and each file
+ * {@code rw-------}, since a conversation is user data, and an existing root directory that group
+ * or others can write is refused, since another user could plant a conversation in it. A file is
+ * never opened through a symbolic link (either on the file itself or on its owner directories), and
+ * one whose name on disk is not its session's (a file system that ignores case gives {@code Chat}
+ * and {@code chat} one file) is refused.
  *
  * <p>Every read and write of a session's file holds a lock of this process on it, and {@link
  * #append} also an exclusive {@link java.nio.channels.FileLock}, so a second process writing the
@@ -40,10 +51,13 @@ public final class FileSessionStore implements SessionStore {
   private static final String SUFFIX = ".jsonl";
 
   private final Path directory;
+  private final FileAttribute<?>[] dirAttributes;
   private final FileAttribute<?>[] fileAttributes;
 
-  private FileSessionStore(Path directory, FileAttribute<?>[] fileAttributes) {
+  private FileSessionStore(
+      Path directory, FileAttribute<?>[] dirAttributes, FileAttribute<?>[] fileAttributes) {
     this.directory = directory;
+    this.dirAttributes = dirAttributes;
     this.fileAttributes = fileAttributes;
   }
 
@@ -60,8 +74,9 @@ public final class FileSessionStore implements SessionStore {
   public static FileSessionStore of(Path directory) {
     Objects.requireNonNull(directory, "directory must not be null");
     var fileSystem = directory.getFileSystem();
+    var dirAttributes = permissions(fileSystem, "rwx------");
     try {
-      Files.createDirectories(directory, permissions(fileSystem, "rwx------"));
+      Files.createDirectories(directory, dirAttributes);
       var real = directory.toRealPath();
       if (fileSystem.supportedFileAttributeViews().contains("posix")) {
         var permissions = Files.getPosixFilePermissions(real);
@@ -76,49 +91,68 @@ public final class FileSessionStore implements SessionStore {
               null);
         }
       }
-      return new FileSessionStore(real, permissions(fileSystem, "rw-------"));
+      return new FileSessionStore(real, dirAttributes, permissions(fileSystem, "rw-------"));
     } catch (IOException e) {
       throw new SessionStoreException("cannot create session directory " + directory, e);
     }
   }
 
   @Override
-  public StoredSession load(String sessionId) {
-    var log = read(sessionId);
+  public StoredSession load(Principal owner, String sessionId) {
+    var log = read(owner, sessionId);
     return StoredSession.fold(sessionId, log.lastSeq(), log.entries());
   }
 
   @Override
-  public void append(String sessionId, long expectedLastSeq, List<SessionEntry> entries) {
-    var batch = AppendArguments.batch(sessionId, entries);
-    var file = file(sessionId);
-    synchronized (lockOf(sessionId)) {
-      file.append(sessionId, expectedLastSeq, batch);
+  public void append(
+      Principal owner, String sessionId, long expectedLastSeq, List<SessionEntry> entries) {
+    var batch = AppendArguments.batch(owner, sessionId, entries);
+    var path = path(owner, sessionId);
+    synchronized (lockOf(path)) {
+      requireNoSymlinkAncestors("append to", path);
+      if (expectedLastSeq == 0) {
+        try {
+          Files.createDirectories(path.getParent(), dirAttributes);
+        } catch (IOException e) {
+          throw new SessionStoreException("cannot append to session file " + path, e);
+        }
+      }
+      new SessionFile(path, fileAttributes).append(sessionId, expectedLastSeq, batch);
     }
   }
 
   /**
    * The session's whole log, in order.
    *
+   * @param owner the verified principal owning the session; non-null
    * @param sessionId the session id; valid per {@link SessionStore#requireValidId}
-   * @return the log; empty for a session never written
+   * @return the log; empty for a session never written under {@code owner}
    * @throws SessionStoreException if the file cannot be read or holds a line that is not a batch
    */
-  public List<SessionEntry> entries(String sessionId) {
-    return read(sessionId).entries();
+  public List<SessionEntry> entries(Principal owner, String sessionId) {
+    return read(owner, sessionId).entries();
   }
 
   /**
-   * Remove a session's file.
+   * Remove a session's file belonging to {@code owner}.
    *
+   * @param owner the verified principal owning the session; non-null
    * @param sessionId the session id; valid per {@link SessionStore#requireValidId}
    * @return whether the file existed
    * @throws SessionStoreException if the file cannot be deleted
    */
-  public boolean delete(String sessionId) {
-    var path = path(sessionId);
-    synchronized (lockOf(sessionId)) {
+  public boolean delete(Principal owner, String sessionId) {
+    var path = path(owner, sessionId);
+    synchronized (lockOf(path)) {
+      requireNoSymlinkAncestors("delete", path);
       try {
+        if (Files.isSymbolicLink(path)) {
+          throw new SessionStoreException("cannot delete session file " + path, null);
+        }
+        if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
+          return false;
+        }
+        SessionFile.requireNamed(path, path.toRealPath());
         return Files.deleteIfExists(path);
       } catch (IOException e) {
         throw new SessionStoreException("cannot delete session file " + path, e);
@@ -136,22 +170,46 @@ public final class FileSessionStore implements SessionStore {
     };
   }
 
-  private Path path(String sessionId) {
-    return directory.resolve(SessionStore.requireValidId(sessionId) + SUFFIX);
+  /** Package-private for tests inspecting the partitioned on-disk file layout. */
+  Path path(Principal owner, String sessionId) {
+    Objects.requireNonNull(owner, "owner must not be null");
+    return directory
+        .resolve(hash(owner.tenant()))
+        .resolve(hash(owner.subject()))
+        .resolve(SessionStore.requireValidId(sessionId) + SUFFIX);
   }
 
-  private SessionFile.Log read(String sessionId) {
-    synchronized (lockOf(sessionId)) {
-      return file(sessionId).read();
+  private SessionFile.Log read(Principal owner, String sessionId) {
+    var path = path(owner, sessionId);
+    synchronized (lockOf(path)) {
+      requireNoSymlinkAncestors("read", path);
+      return new SessionFile(path, fileAttributes).read();
     }
   }
 
-  private SessionFile file(String sessionId) {
-    return new SessionFile(path(sessionId), fileAttributes);
+  private void requireNoSymlinkAncestors(String action, Path file) {
+    var ownerDir = file.getParent();
+    var tenantDir = ownerDir.getParent();
+    if (Files.isSymbolicLink(tenantDir) || Files.isSymbolicLink(ownerDir)) {
+      throw new SessionStoreException("cannot " + action + " session file " + file, null);
+    }
   }
 
   /** This process's lock on the session's file, shared by every store on the same directory. */
-  Object lockOf(String sessionId) {
-    return FILE_LOCKS[Math.floorMod(path(sessionId).hashCode(), FILE_LOCKS.length)];
+  Object lockOf(Principal owner, String sessionId) {
+    return lockOf(path(owner, sessionId));
+  }
+
+  private static Object lockOf(Path path) {
+    return FILE_LOCKS[Math.floorMod(path.hashCode(), FILE_LOCKS.length)];
+  }
+
+  private static String hash(String value) {
+    try {
+      return HexFormat.of()
+          .formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(UTF_8)));
+    } catch (NoSuchAlgorithmException e) {
+      throw new AssertionError(e);
+    }
   }
 }

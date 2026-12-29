@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.common.SecretRegistry;
 import com.standardapplied.helios.core.model.CancellationToken;
 import java.time.Clock;
@@ -18,11 +19,13 @@ final class SessionContextTest {
 
   @Test
   void canonicalConstructorAcceptsValidValues() {
+    var principal = new Principal("acme", "alice");
     var token = new CancellationToken();
     var clock = Clock.systemUTC();
     var secrets = new SecretRegistry();
-    var ctx = new SessionContext("s1", token, clock, secrets);
+    var ctx = new SessionContext("s1", principal, token, clock, secrets);
     assertEquals("s1", ctx.sessionId());
+    assertEquals(principal, ctx.principal());
     assertSame(token, ctx.cancellation());
     assertSame(clock, ctx.clock());
     assertSame(secrets, ctx.secrets());
@@ -35,7 +38,11 @@ final class SessionContextTest {
             NullPointerException.class,
             () ->
                 new SessionContext(
-                    null, new CancellationToken(), Clock.systemUTC(), new SecretRegistry()));
+                    null,
+                    Principal.local(),
+                    new CancellationToken(),
+                    Clock.systemUTC(),
+                    new SecretRegistry()));
     assertEquals("sessionId must not be null", ex.getMessage());
   }
 
@@ -46,7 +53,11 @@ final class SessionContextTest {
             IllegalArgumentException.class,
             () ->
                 new SessionContext(
-                    "   ", new CancellationToken(), Clock.systemUTC(), new SecretRegistry()));
+                    "   ",
+                    Principal.local(),
+                    new CancellationToken(),
+                    Clock.systemUTC(),
+                    new SecretRegistry()));
     assertEquals("sessionId must not be blank", ex.getMessage());
   }
 
@@ -57,8 +68,23 @@ final class SessionContextTest {
             IllegalArgumentException.class,
             () ->
                 new SessionContext(
-                    "", new CancellationToken(), Clock.systemUTC(), new SecretRegistry()));
+                    "",
+                    Principal.local(),
+                    new CancellationToken(),
+                    Clock.systemUTC(),
+                    new SecretRegistry()));
     assertEquals("sessionId must not be blank", ex.getMessage());
+  }
+
+  @Test
+  void canonicalConstructorRejectsNullPrincipal() {
+    var ex =
+        assertThrows(
+            NullPointerException.class,
+            () ->
+                new SessionContext(
+                    "s1", null, new CancellationToken(), Clock.systemUTC(), new SecretRegistry()));
+    assertEquals("principal must not be null", ex.getMessage());
   }
 
   @Test
@@ -66,7 +92,9 @@ final class SessionContextTest {
     var ex =
         assertThrows(
             NullPointerException.class,
-            () -> new SessionContext("s1", null, Clock.systemUTC(), new SecretRegistry()));
+            () ->
+                new SessionContext(
+                    "s1", Principal.local(), null, Clock.systemUTC(), new SecretRegistry()));
     assertEquals("cancellation must not be null", ex.getMessage());
   }
 
@@ -75,7 +103,9 @@ final class SessionContextTest {
     var ex =
         assertThrows(
             NullPointerException.class,
-            () -> new SessionContext("s1", new CancellationToken(), null, new SecretRegistry()));
+            () ->
+                new SessionContext(
+                    "s1", Principal.local(), new CancellationToken(), null, new SecretRegistry()));
     assertEquals("clock must not be null", ex.getMessage());
   }
 
@@ -84,7 +114,9 @@ final class SessionContextTest {
     var ex =
         assertThrows(
             NullPointerException.class,
-            () -> new SessionContext("s1", new CancellationToken(), Clock.systemUTC(), null));
+            () ->
+                new SessionContext(
+                    "s1", Principal.local(), new CancellationToken(), Clock.systemUTC(), null));
     assertEquals("secrets must not be null", ex.getMessage());
   }
 
@@ -92,15 +124,31 @@ final class SessionContextTest {
   void forTestingReturnsFreshNonNullValues() {
     var ctx = SessionContext.forTesting("test-id");
     assertEquals("test-id", ctx.sessionId());
+    assertEquals(Principal.local(), ctx.principal());
     assertNotNull(ctx.cancellation());
     assertNotNull(ctx.clock());
     assertEquals(0, ctx.secrets().size());
   }
 
   @Test
+  void forTestingWithPrincipalUsesGivenOwner() {
+    var principal = new Principal("acme", "alice");
+    var ctx = SessionContext.forTesting("test-id", principal);
+    assertEquals("test-id", ctx.sessionId());
+    assertEquals(principal, ctx.principal());
+  }
+
+  @Test
   void forTestingRejectsNullId() {
     var ex = assertThrows(NullPointerException.class, () -> SessionContext.forTesting(null));
     assertEquals("sessionId must not be null", ex.getMessage());
+  }
+
+  @Test
+  void forTestingRejectsNullPrincipal() {
+    var ex =
+        assertThrows(NullPointerException.class, () -> SessionContext.forTesting("test-id", null));
+    assertEquals("principal must not be null", ex.getMessage());
   }
 
   @Test

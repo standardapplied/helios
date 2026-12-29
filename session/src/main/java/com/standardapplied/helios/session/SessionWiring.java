@@ -55,7 +55,8 @@ final class SessionWiring {
       StoredHistory storedHistory,
       Optional<AgentTool.Parent> parent) {
     this.spans = new RunSpans(options, parent.map(AgentTool.Parent::linkage).orElse(Map.of()));
-    var agents = new AgentTool(options.subagents(), options.limits(), options.cloak());
+    var agents =
+        new AgentTool(options.subagents(), options.limits(), options.cloak(), options.principal());
     var skills = new SkillTool(options.skills());
     var tools = registry(options, pendingQuestions, agents, skills);
     var model = options.cloak().map(cloak -> cloak.wrap(options.model())).orElse(options.model());
@@ -76,7 +77,7 @@ final class SessionWiring {
               spans.accept(event);
               events.emit(event);
             },
-            state -> SessionHookContext.of(state, model),
+            state -> SessionHookContext.of(state, options.principal(), model),
             options.clock(),
             spans);
     var turnRunner =

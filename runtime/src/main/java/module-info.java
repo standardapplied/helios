@@ -12,7 +12,7 @@
  */
 module com.standardapplied.helios.runtime {
   requires transitive com.standardapplied.helios.session;
-  requires com.standardapplied.helios.core;
+  requires transitive com.standardapplied.helios.core;
   requires transitive io.helidon.webserver;
   requires io.helidon.webserver.sse;
   requires io.helidon.http;

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.session.SessionOptions;
 import com.standardapplied.helios.session.UserMessage;
 import com.standardapplied.helios.testing.ScriptedModel;
@@ -193,10 +194,10 @@ final class SessionRegistrySweepTest {
             .withClock(now::get)
             .withRetention(retention)
             .build();
-    var terminal = (StubSession) configured.create(options(), ALICE);
+    var terminal = (StubSession) configured.create(options(ALICE), ALICE);
     configured.lookup(terminal.sessionId(), ALICE).orElseThrow().send(UserMessage.text("go"));
     terminal.terminate();
-    configured.create(options(), ALICE);
+    configured.create(options(ALICE), ALICE);
     advance(retention.minusMillis(1));
 
     assertEquals(0, configured.sweep());
@@ -215,13 +216,14 @@ final class SessionRegistrySweepTest {
   }
 
   private StubSession create(Principal owner) {
-    return (StubSession) registry.create(options(), owner);
+    return (StubSession) registry.create(options(owner), owner);
   }
 
-  private SessionOptions options() {
+  private SessionOptions options(Principal owner) {
     return SessionOptions.newBuilder()
         .withModel(ScriptedModel.newBuilder().withTextTurn("x").build())
         .withSessionId("s" + ids.incrementAndGet())
+        .withPrincipal(owner)
         .build();
   }
 

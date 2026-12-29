@@ -2,6 +2,7 @@
 
 package com.standardapplied.helios.session.store;
 
+import com.standardapplied.helios.core.common.Principal;
 import java.util.List;
 import java.util.Objects;
 
@@ -17,7 +18,8 @@ final class AppendArguments {
    * @throws NullPointerException if an argument is null or {@code entries} holds a null
    * @throws IllegalArgumentException if {@code sessionId} is invalid or {@code entries} empty
    */
-  static List<SessionEntry> batch(String sessionId, List<SessionEntry> entries) {
+  static List<SessionEntry> batch(Principal owner, String sessionId, List<SessionEntry> entries) {
+    Objects.requireNonNull(owner, "owner must not be null");
     SessionStore.requireValidId(sessionId);
     var batch = List.copyOf(Objects.requireNonNull(entries, "entries must not be null"));
     if (batch.isEmpty()) {

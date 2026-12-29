@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.model.BlockingModel;
 import com.standardapplied.helios.core.model.CancellationToken;
 import com.standardapplied.helios.core.model.Message;
@@ -42,12 +43,31 @@ final class DefaultHookContextTest {
   void happyPathExposesAllFields() {
     var tok = new CancellationToken();
     var model = stubModel();
-    var ctx = new DefaultHookContext("sess-1", "run-1", 3L, tok, model);
+    var owner = new Principal("acme", "alice");
+    var ctx = new DefaultHookContext("sess-1", owner, "run-1", 3L, tok, model);
     assertEquals("sess-1", ctx.sessionId());
+    assertEquals(owner, ctx.principal());
     assertEquals("run-1", ctx.runId());
     assertEquals(3L, ctx.turnIndex());
     assertSame(tok, ctx.cancellation());
     assertSame(model, ctx.model());
+  }
+
+  @Test
+  void fiveArgConstructorDefaultsPrincipalToLocal() {
+    var ctx = new DefaultHookContext("sess-1", "run-1", 1L, new CancellationToken(), stubModel());
+    assertEquals(Principal.local(), ctx.principal());
+  }
+
+  @Test
+  void nullPrincipalRejected() {
+    var ex =
+        assertThrows(
+            NullPointerException.class,
+            () ->
+                new DefaultHookContext(
+                    "sess", null, "run-1", 0L, new CancellationToken(), stubModel()));
+    assertEquals("principal must not be null", ex.getMessage());
   }
 
   @Test

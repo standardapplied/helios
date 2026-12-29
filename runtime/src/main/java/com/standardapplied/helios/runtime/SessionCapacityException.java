@@ -2,6 +2,8 @@
 
 package com.standardapplied.helios.runtime;
 
+import com.standardapplied.helios.core.common.Principal;
+
 /**
  * A session refused by {@link
  * SessionRegistry#create(com.standardapplied.helios.session.SessionOptions, Principal)} because a

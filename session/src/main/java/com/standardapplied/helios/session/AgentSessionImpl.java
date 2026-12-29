@@ -4,17 +4,14 @@
  */
 package com.standardapplied.helios.session;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.common.Strings;
 import com.standardapplied.helios.core.model.CancellationToken;
 import com.standardapplied.helios.core.model.Message;
 import com.standardapplied.helios.core.schema.OutputSchema;
-import com.standardapplied.helios.core.schema.RawOutputCapturePolicy;
-import com.standardapplied.helios.core.schema.StructuredContentParser;
-import com.standardapplied.helios.core.schema.StructuredOutputParseException;
 import com.standardapplied.helios.core.tool.SessionContext;
 import com.standardapplied.helios.session.ask.AskUserQuestionRequest;
 import com.standardapplied.helios.session.ask.AskUserQuestionResponse;
-import com.standardapplied.helios.session.loop.SessionJson;
 import com.standardapplied.helios.session.loop.SessionState;
 import com.standardapplied.helios.session.loop.StoredHistory;
 import java.util.List;
@@ -47,6 +44,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class AgentSessionImpl implements AgentSession {
 
   private final String sessionId;
+  private final Principal principal;
   private final SessionEventPublisher events;
 
   /** Package-private for tests that assert the runtime's executors shut down. */
@@ -58,8 +56,7 @@ public final class AgentSessionImpl implements AgentSession {
   /** Package-private for tests that ask a question from a thread that outlived its run. */
   final PendingQuestions pendingQuestions;
 
-  private final RawOutputCapturePolicy rawOutputCapturePolicy;
-  private final OutputSchema<?> outputSchema;
+  private final StructuredResults structured;
 
   /**
    * Open a session from a composition record.
@@ -90,8 +87,8 @@ public final class AgentSessionImpl implements AgentSession {
     Objects.requireNonNull(options, "options must not be null");
     Objects.requireNonNull(parent, "parent must not be null");
     this.sessionId = options.sessionId();
-    this.rawOutputCapturePolicy = options.model().rawOutputCapturePolicy();
-    this.outputSchema = options.outputSchema().orElse(null);
+    this.principal = options.principal();
+    this.structured = new StructuredResults(options);
     var clock = options.clock();
     var cancellation = new CancellationToken();
     var state =
@@ -104,10 +101,10 @@ public final class AgentSessionImpl implements AgentSession {
     var storedHistory =
         options
             .store()
-            .map(store -> StoredHistory.open(store, state))
+            .map(store -> StoredHistory.open(store, principal, state))
             .orElseGet(StoredHistory::none);
     var sessionContext =
-        new SessionContext(sessionId, cancellation, clock, options.secretRegistry());
+        new SessionContext(sessionId, principal, cancellation, clock, options.secretRegistry());
     var steeringQueue = new SteeringQueue(options.maxQueuedUserMessages());
     this.lifecycle =
         new SessionLifecycle(
@@ -152,43 +149,7 @@ public final class AgentSessionImpl implements AgentSession {
 
   @Override
   public <T> StructuredResult<T> runStructured(UserMessage message, OutputSchema<T> schema) {
-    Objects.requireNonNull(message, "message must not be null");
-    Objects.requireNonNull(schema, "schema must not be null");
-    if (outputSchema != null
-        && (!outputSchema.type().equals(schema.type())
-            || !outputSchema.schema().equals(schema.schema()))) {
-      throw new IllegalArgumentException(
-          "schema "
-              + schema.type().getName()
-              + " differs from the session's output schema "
-              + outputSchema.type().getName());
-    }
-    var terminal = runBlocking(message);
-    if (!(terminal instanceof ResultMessage.Success success)) {
-      return new StructuredResult.Ended<>(terminal);
-    }
-    return parse(success, schema);
-  }
-
-  private <T> StructuredResult<T> parse(ResultMessage.Success success, OutputSchema<T> schema) {
-    if (Strings.isBlank(success.result())) {
-      return new StructuredResult.Unparsed<>(
-          success,
-          new StructuredOutputParseException(
-              List.of(
-                  "run ended with Success but produced no result to parse as "
-                      + schema.type().getSimpleName()),
-              success.result(),
-              rawOutputCapturePolicy));
-    }
-    try {
-      return new StructuredResult.Parsed<>(
-          success,
-          StructuredContentParser.parse(
-              success.result(), schema, SessionJson.BINDING, rawOutputCapturePolicy));
-    } catch (StructuredOutputParseException failure) {
-      return new StructuredResult.Unparsed<>(success, failure);
-    }
+    return structured.run(message, schema, this::runBlocking);
   }
 
   @Override
@@ -199,6 +160,11 @@ public final class AgentSessionImpl implements AgentSession {
   @Override
   public String sessionId() {
     return sessionId;
+  }
+
+  @Override
+  public Principal principal() {
+    return principal;
   }
 
   @Override

@@ -5,6 +5,7 @@ package com.standardapplied.helios.session;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.standardapplied.helios.core.common.CostCalculator;
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.model.CloseableIterator;
 import com.standardapplied.helios.core.model.FinishReason;
 import com.standardapplied.helios.core.model.ModelChunk;
@@ -79,7 +80,7 @@ final class RunEndedTerminalsTest {
 
     assertEquals(terminal, result.getClass().getSimpleName());
     var ended = new SessionEntry.RunEnded(result.runId(), now.get(), terminal, answer);
-    assertEquals(Optional.of(ended), store.load(SID).lastRunEnded());
+    assertEquals(Optional.of(ended), store.load(Principal.local(), SID).lastRunEnded());
     assertEquals(ended, store.batches.getLast().getLast());
   }
 

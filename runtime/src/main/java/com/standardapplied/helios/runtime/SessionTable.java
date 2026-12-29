@@ -2,6 +2,7 @@
 
 package com.standardapplied.helios.runtime;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.session.AgentSession;
 import java.time.Duration;
 import java.time.InstantSource;

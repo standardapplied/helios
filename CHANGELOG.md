@@ -6,6 +6,37 @@ All notable changes to Helios are documented here. Versions follow [SemVer](http
 
 ### Breaking
 
+- Promoted `Principal(String tenant, String subject)` from `helios-runtime` to
+  `com.standardapplied.helios.core.common.Principal` (adding `Principal.local()` and public
+  `Principal.isValidPart(String)`), threaded it through `SessionOptions`, `AgentSession`,
+  `SessionContext`, `HookContext` (`DefaultHookContext`, `SessionHookContext`), and subagents, and
+  strictly scoped `SessionStore` (`load`/`append` plus `entries`/`delete` on
+  `InMemorySessionStore`, `FileSessionStore`, and `PgSessionStore`) by `Principal`.
+  `helios-runtime`'s `SessionCreation` / `SessionRegistry` enforce
+  `options.principal().equals(owner)`.
+  - **DDL delta for `helios_session_entries`** (breaking; run before deploying this release,
+    backfilling `tenant` and `subject` to `'local'` or your deployment's owning principal):
+
+    ```sql
+    ALTER TABLE helios_session_entries
+        ADD COLUMN tenant  VARCHAR(256) NOT NULL DEFAULT 'local',
+        ADD COLUMN subject VARCHAR(256) NOT NULL DEFAULT 'local';
+    ALTER TABLE helios_session_entries
+        DROP CONSTRAINT helios_session_entries_pkey,
+        ADD PRIMARY KEY (tenant, subject, session_id, seq);
+    DROP INDEX IF EXISTS idx_helios_session_entries_replaced;
+    CREATE INDEX idx_helios_session_entries_replaced
+        ON helios_session_entries (tenant, subject, session_id, seq) WHERE type = 'replaced';
+    ALTER TABLE helios_session_entries
+        ALTER COLUMN tenant  DROP DEFAULT,
+        ALTER COLUMN subject DROP DEFAULT;
+    ```
+
+  - **`FileSessionStore` directory layout migration**: files now live under
+    `<dir>/<sha256(tenant)>/<sha256(subject)>/<sessionId>.jsonl` instead of
+    `<dir>/<sessionId>.jsonl`. Move existing `.jsonl` files into the corresponding owner directory
+    (for `Principal.local()`, `<sha256("local")>/<sha256("local")>/`) with `0700` directory
+    permissions before upgrading.
 - Removed the `helios-repl` module (`JShellExecutionProvider`, `JvmSandbox`, `ReplSession`,
   `SandboxPolicy`, `HostFunction`) and `session.execution.Runtime.JSHELL`. Use
   `LocalProcessExecutionProvider` inside a container/microVM or a custom `ExecutionProvider` for

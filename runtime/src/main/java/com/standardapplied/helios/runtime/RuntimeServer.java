@@ -4,6 +4,7 @@
  */
 package com.standardapplied.helios.runtime;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.common.Strings;
 import com.standardapplied.helios.session.SessionOptions;
 import io.helidon.webserver.WebServer;
@@ -35,6 +36,7 @@ import java.util.logging.Logger;
  *     .withOptionsFactory(request -> SessionOptions.newBuilder()
  *         .withModel(myModel)
  *         .withSessionId(request.sessionId())
+ *         .withPrincipal(request.owner())
  *         .withSystemPrompt(promptFor(request.owner().tenant()))
  *         .build())
  *     .withHost("0.0.0.0")
@@ -148,8 +150,6 @@ public final class RuntimeServer implements AutoCloseable {
   /** Mutable builder for {@link RuntimeServer}. */
   public static final class Builder {
 
-    private static final Principal LOCAL_PRINCIPAL = new Principal("local", "local");
-
     /**
      * Never denies, so its challenge is never sent; it exists because every authenticator has one.
      */
@@ -157,7 +157,7 @@ public final class RuntimeServer implements AutoCloseable {
         new Authenticator() {
           @Override
           public Optional<Authentication> authenticate(ServerRequest request) {
-            return Optional.of(Authentication.of(LOCAL_PRINCIPAL));
+            return Optional.of(Authentication.of(Principal.local()));
           }
 
           @Override
@@ -228,7 +228,7 @@ public final class RuntimeServer implements AutoCloseable {
      * generated session id and the principal that will own the session.
      *
      * @param optionsFactory non-null function from a {@link SessionRequest} to options for its
-     *     session id
+     *     session id and owner
      * @return this builder
      * @throws NullPointerException if {@code optionsFactory} is null
      */

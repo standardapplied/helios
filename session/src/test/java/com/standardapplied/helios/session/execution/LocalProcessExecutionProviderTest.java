@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.common.SecretRegistry;
 import com.standardapplied.helios.core.model.CancellationToken;
 import com.standardapplied.helios.core.process.BinaryResolver;
@@ -290,7 +291,8 @@ final class LocalProcessExecutionProviderTest {
     var registry = new SecretRegistry();
     registry.register("API_KEY", SECRET);
     var session =
-        new SessionContext("cut-test", new CancellationToken(), Clock.systemUTC(), registry);
+        new SessionContext(
+            "cut-test", Principal.local(), new CancellationToken(), Clock.systemUTC(), registry);
     var provider =
         LocalProcessExecutionProvider.newBuilder()
             .withMaxOutputBytes(1024)

@@ -7,6 +7,7 @@ package com.standardapplied.helios.session.hooks;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.model.CancellationToken;
 import com.standardapplied.helios.core.model.FinishReason;
 import com.standardapplied.helios.core.model.Message;
@@ -141,6 +142,11 @@ final class HookSubtypesTest {
           }
 
           @Override
+          public Principal principal() {
+            return new Principal("acme", "alice");
+          }
+
+          @Override
           public String runId() {
             return "run-2";
           }
@@ -161,6 +167,7 @@ final class HookSubtypesTest {
           }
         };
     assertEquals("sess-2", ctx.sessionId());
+    assertEquals(new Principal("acme", "alice"), ctx.principal());
     assertEquals("run-2", ctx.runId());
     assertEquals(7, ctx.turnIndex());
     assertEquals(t, ctx.cancellation());

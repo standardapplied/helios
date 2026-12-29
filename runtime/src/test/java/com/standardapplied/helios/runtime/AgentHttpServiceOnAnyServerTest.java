@@ -5,6 +5,7 @@ package com.standardapplied.helios.runtime;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.test.Await;
 import com.standardapplied.helios.session.QueryEvent;
 import com.standardapplied.helios.session.SessionOptions;
@@ -253,6 +254,7 @@ final class AgentHttpServiceOnAnyServerTest {
           return SessionOptions.newBuilder()
               .withModel(ScriptedModel.newBuilder().withTextTurn("x").build())
               .withSessionId(request.sessionId())
+              .withPrincipal(request.owner())
               .build();
         };
     if (target == Target.RUNTIME_SERVER) {

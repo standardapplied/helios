@@ -5,6 +5,7 @@ import com.standardapplied.helios.anthropic.AnthropicModelId;
 import com.standardapplied.helios.anthropic.AnthropicProvider;
 import com.standardapplied.helios.core.common.CostCalculator;
 import com.standardapplied.helios.core.common.CostEstimate;
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.model.Message;
 import com.standardapplied.helios.core.model.Model;
 import com.standardapplied.helios.core.model.ModelConfig;
@@ -87,18 +88,28 @@ final class QuickStarts {
 
   static void storedChat(SessionOptions options) {
     var store = FileSessionStore.of(Path.of("conversations"));
+    var owner = new Principal("acme", "member-42");
     try (var session =
         AgentSession.open(
-            options.toBuilder().withSessionId("member-42").withStore(store).build())) {
+            options.toBuilder()
+                .withPrincipal(owner)
+                .withSessionId("member-42")
+                .withStore(store)
+                .build())) {
       session.send("Where did we leave off?").join();
     }
   }
 
   static void restart(SessionOptions options, SessionStore store) {
-    var ended = store.load("member-42").lastRunEnded();
+    var owner = new Principal("acme", "member-42");
+    var ended = store.load(owner, "member-42").lastRunEnded();
     try (var session =
         AgentSession.open(
-            options.toBuilder().withSessionId("member-42").withStore(store).build())) {
+            options.toBuilder()
+                .withPrincipal(owner)
+                .withSessionId("member-42")
+                .withStore(store)
+                .build())) {
       if (ended.isEmpty()) {
         session.send("Your last answer was cut off; pick up where you left off.").join();
       }

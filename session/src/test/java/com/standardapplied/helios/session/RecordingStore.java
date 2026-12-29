@@ -2,6 +2,7 @@
 
 package com.standardapplied.helios.session;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.session.store.InMemorySessionStore;
 import com.standardapplied.helios.session.store.SessionEntry;
 import com.standardapplied.helios.session.store.SessionStore;
@@ -34,24 +35,25 @@ class RecordingStore implements SessionStore {
   static RecordingStore loadThrowing(RuntimeException thrown) {
     return new RecordingStore() {
       @Override
-      public StoredSession load(String sessionId) {
+      public StoredSession load(Principal owner, String sessionId) {
         throw thrown;
       }
     };
   }
 
   @Override
-  public StoredSession load(String sessionId) {
-    return inner.load(sessionId);
+  public StoredSession load(Principal owner, String sessionId) {
+    return inner.load(owner, sessionId);
   }
 
   @Override
-  public void append(String sessionId, long expectedLastSeq, List<SessionEntry> entries) {
+  public void append(
+      Principal owner, String sessionId, long expectedLastSeq, List<SessionEntry> entries) {
     var thrown = failure.apply(appends.getAndIncrement());
     if (thrown != null) {
       throw thrown;
     }
-    inner.append(sessionId, expectedLastSeq, entries);
+    inner.append(owner, sessionId, expectedLastSeq, entries);
     batches.add(entries);
   }
 

@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.model.Message;
 import com.standardapplied.helios.core.test.Await;
 import com.standardapplied.helios.session.test.SessionStoreContract;
@@ -17,6 +18,7 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Map;
@@ -37,55 +39,57 @@ final class FileSessionStoreTest extends SessionStoreContract {
     return temp.resolve("conversations");
   }
 
-  private Path file() {
-    return directory().resolve(SID + ".jsonl");
+  private Path file(FileSessionStore store) {
+    return store.path(OWNER, SID);
   }
 
   @Test
   void eachBatchIsOneLineOfJson() throws IOException {
     var store = FileSessionStore.of(directory());
-    store.append(SID, 0, List.of(added(Message.user("a")), added(Message.assistant("b"))));
-    store.append(SID, 2, List.of(replaced(Message.user("s"))));
+    store.append(OWNER, SID, 0, List.of(added(Message.user("a")), added(Message.assistant("b"))));
+    store.append(OWNER, SID, 2, List.of(replaced(Message.user("s"))));
 
-    var lines = Files.readAllLines(file());
+    var file = file(store);
+    var lines = Files.readAllLines(file);
     assertEquals(2, lines.size());
     assertEquals(
         "{\"seq\":3,\"entries\":[" + SessionEntryJson.write(replaced(Message.user("s"))) + "]}",
         lines.get(1));
-    assertTrue(Files.readString(file()).endsWith("\n"));
+    assertTrue(Files.readString(file).endsWith("\n"));
   }
 
   @Test
   void textIsStoredAsUtf8WithOnlyALoneSurrogateEscaped() throws IOException {
     var store = FileSessionStore.of(directory());
-    store.append(SID, 0, List.of(added(Message.user("é 😀 \uD800"))));
+    store.append(OWNER, SID, 0, List.of(added(Message.user("é 😀 \uD800"))));
 
-    assertTrue(Files.readString(file()).contains("é 😀 \\uD800"));
+    assertTrue(Files.readString(file(store)).contains("é 😀 \\uD800"));
   }
 
   @Test
   void aTornLastLineIsIgnoredByLoadAndTruncatedByTheNextAppend() throws IOException {
     var store = FileSessionStore.of(directory());
-    store.append(SID, 0, List.of(added(Message.user("a"))));
-    var whole = Files.readString(file());
-    Files.writeString(file(), "{\"seq\":2,\"entr", StandardOpenOption.APPEND);
+    store.append(OWNER, SID, 0, List.of(added(Message.user("a"))));
+    var file = file(store);
+    var whole = Files.readString(file);
+    Files.writeString(file, "{\"seq\":2,\"entr", StandardOpenOption.APPEND);
 
-    assertEquals(List.of(Message.user("a")), store.load(SID).history());
-    assertEquals(1, store.load(SID).lastSeq());
+    assertEquals(List.of(Message.user("a")), store.load(OWNER, SID).history());
+    assertEquals(1, store.load(OWNER, SID).lastSeq());
 
-    store.append(SID, 1, List.of(added(Message.user("b"))));
+    store.append(OWNER, SID, 1, List.of(added(Message.user("b"))));
 
-    var lines = Files.readAllLines(file());
+    var lines = Files.readAllLines(file);
     assertEquals(whole, lines.get(0) + "\n");
     assertEquals(2, lines.size());
-    assertEquals(List.of(Message.user("a"), Message.user("b")), store.load(SID).history());
+    assertEquals(List.of(Message.user("a"), Message.user("b")), store.load(OWNER, SID).history());
   }
 
   @Test
   void aCorruptLineFailsTheReadNamingTheFileAndTheLine() throws IOException {
     var store = FileSessionStore.of(directory());
-    store.append(SID, 0, List.of(added(Message.user("a"))));
-    Files.writeString(file(), "not a batch\n", StandardOpenOption.APPEND);
+    store.append(OWNER, SID, 0, List.of(added(Message.user("a"))));
+    Files.writeString(file(store), "not a batch\n", StandardOpenOption.APPEND);
 
     assertLineTwoFailsEveryRead(store);
   }
@@ -93,11 +97,12 @@ final class FileSessionStoreTest extends SessionStoreContract {
   @Test
   void aLineOfMalformedUtf8FailsTheReadNamingTheFileAndTheLine() throws IOException {
     var store = FileSessionStore.of(directory());
-    store.append(SID, 0, List.of(added(Message.user("a"))));
-    store.append(SID, 1, List.of(added(Message.user("hello"))));
-    var bytes = Files.readAllBytes(file());
+    store.append(OWNER, SID, 0, List.of(added(Message.user("a"))));
+    store.append(OWNER, SID, 1, List.of(added(Message.user("hello"))));
+    var file = file(store);
+    var bytes = Files.readAllBytes(file);
     bytes[new String(bytes, UTF_8).indexOf("hello")] = (byte) 0xFF;
-    Files.write(file(), bytes);
+    Files.write(file, bytes);
 
     assertLineTwoFailsEveryRead(store);
   }
@@ -105,26 +110,34 @@ final class FileSessionStoreTest extends SessionStoreContract {
   @Test
   void aLineThatBreaksTheSequenceFailsTheRead() throws IOException {
     var store = FileSessionStore.of(directory());
-    store.append(SID, 0, List.of(added(Message.user("a"))));
+    store.append(OWNER, SID, 0, List.of(added(Message.user("a"))));
     var line =
         SessionEntryJson.write(new SessionEntryJson.Batch(5, List.of(added(Message.user("b")))));
-    Files.writeString(file(), line + "\n", StandardOpenOption.APPEND);
+    var file = file(store);
+    Files.writeString(file, line + "\n", StandardOpenOption.APPEND);
 
-    var thrown = assertThrows(SessionStoreException.class, () -> store.entries(SID));
+    var thrown = assertThrows(SessionStoreException.class, () -> store.entries(OWNER, SID));
 
     assertEquals(
-        "session file " + file() + " line 2 starts at sequence number 5, expected 2",
+        "session file " + file + " line 2 starts at sequence number 5, expected 2",
         thrown.getMessage());
   }
 
   @Test
-  void onPosixTheDirectoryAndEachFileAreTheOwnersOnly() throws IOException {
+  void onPosixTheDirectoriesAndEachFileAreTheOwnersOnly() throws IOException {
     var store = FileSessionStore.of(directory());
-    store.append(SID, 0, List.of(added(Message.user("a"))));
+    store.append(OWNER, SID, 0, List.of(added(Message.user("a"))));
+    var file = file(store);
 
     assertEquals(
         "rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(directory())));
-    assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(file())));
+    assertEquals(
+        "rwx------",
+        PosixFilePermissions.toString(Files.getPosixFilePermissions(file.getParent().getParent())));
+    assertEquals(
+        "rwx------",
+        PosixFilePermissions.toString(Files.getPosixFilePermissions(file.getParent())));
+    assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(file)));
   }
 
   @Test
@@ -138,20 +151,20 @@ final class FileSessionStoreTest extends SessionStoreContract {
   void aSecondStoreOnTheSameDirectoryIsDetectedAsAnotherWriter() {
     var first = FileSessionStore.of(directory());
     var second = FileSessionStore.of(directory());
-    first.append(SID, 0, List.of(added(Message.user("a"))));
-    second.append(SID, 1, List.of(added(Message.user("b"))));
+    first.append(OWNER, SID, 0, List.of(added(Message.user("a"))));
+    second.append(OWNER, SID, 1, List.of(added(Message.user("b"))));
 
     assertThrows(
         SessionConflictException.class,
-        () -> first.append(SID, 1, List.of(added(Message.user("c")))));
+        () -> first.append(OWNER, SID, 1, List.of(added(Message.user("c")))));
     assertThrows(
         SessionConflictException.class,
-        () -> second.append(SID, 0, List.of(added(Message.user("c")))));
-    first.append(SID, 2, List.of(added(Message.user("c"))));
+        () -> second.append(OWNER, SID, 0, List.of(added(Message.user("c")))));
+    first.append(OWNER, SID, 2, List.of(added(Message.user("c"))));
 
     assertEquals(
         List.of(Message.user("a"), Message.user("b"), Message.user("c")),
-        second.load(SID).history());
+        second.load(OWNER, SID).history());
   }
 
   @Test
@@ -160,16 +173,17 @@ final class FileSessionStoreTest extends SessionStoreContract {
     var second = FileSessionStore.of(directory());
     var two = List.of(added(Message.user("a")), added(Message.user("b")));
     var padding = lineLength(two) - lineLength(List.of(added(Message.user(""))));
-    first.append(SID, 0, List.of(added(Message.user("x".repeat(padding)))));
-    var size = file().toFile().length();
-    second.delete(SID);
-    second.append(SID, 0, two);
-    assertEquals(size, file().toFile().length());
+    first.append(OWNER, SID, 0, List.of(added(Message.user("x".repeat(padding)))));
+    var file = file(first);
+    var size = file.toFile().length();
+    second.delete(OWNER, SID);
+    second.append(OWNER, SID, 0, two);
+    assertEquals(size, file.toFile().length());
 
     assertThrows(
         SessionConflictException.class,
-        () -> first.append(SID, 1, List.of(added(Message.user("c")))));
-    assertEquals(two, first.entries(SID));
+        () -> first.append(OWNER, SID, 1, List.of(added(Message.user("c")))));
+    assertEquals(two, first.entries(OWNER, SID));
   }
 
   /**
@@ -181,14 +195,14 @@ final class FileSessionStoreTest extends SessionStoreContract {
   void aReadWaitsForTheProcessLockOnTheSessionsFile() {
     var store = FileSessionStore.of(directory());
     var other = FileSessionStore.of(directory());
-    store.append(SID, 0, List.of(added(Message.user("a"))));
+    store.append(OWNER, SID, 0, List.of(added(Message.user("a"))));
     var loaded = new CompletableFuture<StoredSession>();
     var listed = new CompletableFuture<List<SessionEntry>>();
     Thread loading;
     Thread listing;
-    synchronized (store.lockOf(SID)) {
-      loading = Thread.ofPlatform().start(() -> loaded.complete(store.load(SID)));
-      listing = Thread.ofPlatform().start(() -> listed.complete(other.entries(SID)));
+    synchronized (store.lockOf(OWNER, SID)) {
+      loading = Thread.ofPlatform().start(() -> loaded.complete(store.load(OWNER, SID)));
+      listing = Thread.ofPlatform().start(() -> listed.complete(other.entries(OWNER, SID)));
       Await.until("the load to wait", () -> loading.getState() == Thread.State.BLOCKED);
       Await.until("the listing to wait", () -> listing.getState() == Thread.State.BLOCKED);
       assertFalse(loaded.isDone() || listed.isDone());
@@ -199,18 +213,21 @@ final class FileSessionStoreTest extends SessionStoreContract {
   }
 
   @Test
-  void entriesAreTheWholeLogAndDeleteRemovesTheFile() {
+  void entriesAreTheWholeLogAndDeleteRemovesOnlyThatOwnersFile() {
     var store = FileSessionStore.of(directory());
+    var other = new Principal("acme", "bob");
     var log = List.of(added(Message.user("a")), replaced(Message.user("s")));
-    store.append(SID, 0, log);
+    store.append(OWNER, SID, 0, log);
+    store.append(other, SID, 0, List.of(added(Message.user("bob"))));
 
-    assertEquals(log, store.entries(SID));
-    assertTrue(store.delete(SID));
-    assertFalse(Files.exists(file()));
-    assertFalse(store.delete(SID));
-    assertEquals(List.of(), store.entries(SID));
-    store.append(SID, 0, List.of(added(Message.user("again"))));
-    assertEquals(1, store.load(SID).lastSeq());
+    assertEquals(log, store.entries(OWNER, SID));
+    assertTrue(store.delete(OWNER, SID));
+    assertFalse(Files.exists(file(store)));
+    assertFalse(store.delete(OWNER, SID));
+    assertEquals(List.of(), store.entries(OWNER, SID));
+    assertEquals(1, store.load(other, SID).lastSeq());
+    store.append(OWNER, SID, 0, List.of(added(Message.user("again"))));
+    assertEquals(1, store.load(OWNER, SID).lastSeq());
   }
 
   @Test
@@ -220,41 +237,107 @@ final class FileSessionStoreTest extends SessionStoreContract {
     var refused =
         assertThrows(
             SessionConflictException.class,
-            () -> store.append(SID, 3, List.of(added(Message.user("a")))));
+            () -> store.append(OWNER, SID, 3, List.of(added(Message.user("a")))));
 
     assertEquals(
         "session chat-1 was written by another writer: the append expected last sequence number"
             + " 3, the store holds 0",
         refused.getMessage());
-    assertFalse(Files.exists(file()));
-    assertFalse(store.delete(SID));
+    assertFalse(Files.exists(file(store)));
+    assertFalse(Files.exists(file(store).getParent()));
+    assertFalse(store.delete(OWNER, SID));
   }
 
   @Test
   void aSessionFileReachedThroughASymbolicLinkIsRefused() throws IOException {
     var store = FileSessionStore.of(directory());
+    var file = file(store);
+    Files.createDirectories(file.getParent());
     var elsewhere = Files.writeString(temp.resolve("elsewhere.jsonl"), "");
-    Files.createSymbolicLink(file(), elsewhere);
+    Files.createSymbolicLink(file, elsewhere);
 
-    var reading = assertThrows(SessionStoreException.class, () -> store.load(SID));
+    var reading = assertThrows(SessionStoreException.class, () -> store.load(OWNER, SID));
     var appending =
         assertThrows(
             SessionStoreException.class,
-            () -> store.append(SID, 0, List.of(added(Message.user("a")))));
+            () -> store.append(OWNER, SID, 0, List.of(added(Message.user("a")))));
+    var deleting = assertThrows(SessionStoreException.class, () -> store.delete(OWNER, SID));
 
-    assertEquals("cannot read session file " + file(), reading.getMessage());
-    assertEquals("cannot append to session file " + file(), appending.getMessage());
+    assertEquals("cannot read session file " + file, reading.getMessage());
+    assertEquals("cannot append to session file " + file, appending.getMessage());
+    assertEquals("cannot delete session file " + file, deleting.getMessage());
+    assertTrue(Files.exists(elsewhere));
     assertEquals("", Files.readString(elsewhere));
+  }
+
+  @Test
+  void sessionFileDirectlyRefusesSymlinkedOwnerDirectoryOnReadAndAppend() throws IOException {
+    var store = FileSessionStore.of(directory());
+    var file = file(store);
+    var elsewhere = Files.createDirectories(temp.toRealPath().resolve("elsewhere-direct"));
+    var target = Files.writeString(elsewhere.resolve(file.getFileName()), "");
+    Files.createDirectories(file.getParent().getParent());
+    Files.createSymbolicLink(file.getParent(), elsewhere);
+    var sessionFile = new SessionFile(file, new FileAttribute<?>[0]);
+
+    var readError = assertThrows(SessionStoreException.class, sessionFile::read);
+    var appendError =
+        assertThrows(
+            SessionStoreException.class,
+            () -> sessionFile.append(SID, 0, List.of(added(Message.user("a")))));
+
+    assertTrue(readError.getMessage().contains("outside its owner directory"));
+    assertTrue(appendError.getMessage().contains("outside its owner directory"));
+    assertEquals("", Files.readString(target));
+  }
+
+  @Test
+  void symlinkedTenantOrSubjectDirectoriesAreRefused() throws IOException {
+    var store = FileSessionStore.of(directory());
+    var file = file(store);
+    var elsewhere = Files.createDirectories(temp.resolve("elsewhere-dir"));
+    Files.createSymbolicLink(file.getParent().getParent(), elsewhere);
+
+    assertThrows(SessionStoreException.class, () -> store.load(OWNER, SID));
+    assertThrows(
+        SessionStoreException.class,
+        () -> store.append(OWNER, SID, 0, List.of(added(Message.user("a")))));
+    assertThrows(SessionStoreException.class, () -> store.delete(OWNER, SID));
+
+    Files.delete(file.getParent().getParent());
+    Files.createDirectories(file.getParent().getParent());
+    Files.createSymbolicLink(file.getParent(), elsewhere);
+
+    assertThrows(SessionStoreException.class, () -> store.load(OWNER, SID));
+    assertThrows(
+        SessionStoreException.class,
+        () -> store.append(OWNER, SID, 0, List.of(added(Message.user("a")))));
+    assertThrows(SessionStoreException.class, () -> store.delete(OWNER, SID));
+  }
+
+  @Test
+  void aSessionFileWhoseParentCannotBeCreatedFailsAppend() throws IOException {
+    var store = FileSessionStore.of(directory());
+    var file = file(store);
+    Files.writeString(file.getParent().getParent(), "occupied");
+
+    var thrown =
+        assertThrows(
+            SessionStoreException.class,
+            () -> store.append(OWNER, SID, 0, List.of(added(Message.user("a")))));
+
+    assertEquals("cannot append to session file " + file, thrown.getMessage());
   }
 
   @Test
   void aSessionFileThatCannotBeDeletedFailsTheDelete() throws IOException {
     var store = FileSessionStore.of(directory());
-    Files.createDirectories(file().resolve("child"));
+    var file = file(store);
+    Files.createDirectories(file.resolve("child"));
 
-    var thrown = assertThrows(SessionStoreException.class, () -> store.delete(SID));
+    var thrown = assertThrows(SessionStoreException.class, () -> store.delete(OWNER, SID));
 
-    assertEquals("cannot delete session file " + file(), thrown.getMessage());
+    assertEquals("cannot delete session file " + file, thrown.getMessage());
     assertInstanceOf(IOException.class, thrown.getCause());
   }
 
@@ -272,11 +355,11 @@ final class FileSessionStoreTest extends SessionStoreContract {
     Files.createDirectories(directory());
     Files.setPosixFilePermissions(directory(), PosixFilePermissions.fromString("rwxr-x---"));
 
-    FileSessionStore.of(directory()).append(SID, 0, List.of(added(Message.user("a"))));
+    FileSessionStore.of(directory()).append(OWNER, SID, 0, List.of(added(Message.user("a"))));
 
     assertEquals(
         "rwxr-x---", PosixFilePermissions.toString(Files.getPosixFilePermissions(directory())));
-    assertEquals(1, FileSessionStore.of(directory()).load(SID).lastSeq());
+    assertEquals(1, FileSessionStore.of(directory()).load(OWNER, SID).lastSeq());
   }
 
   @Test
@@ -313,29 +396,55 @@ final class FileSessionStoreTest extends SessionStoreContract {
   }
 
   @Test
-  void aFileHoldingOnlyATornLineLoadsEmpty() throws IOException {
-    Files.createDirectories(
-        directory(),
-        PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
-    Files.write(file(), "{\"seq\":1".getBytes(UTF_8));
-    var store = FileSessionStore.of(directory());
+  void aFileResolvingOutsideItsOwnerDirectoryIsRefused() {
+    var path = directory().resolve("a").resolve("b").resolve("chat.jsonl");
+    var elsewhere = temp.resolve("elsewhere").resolve("chat.jsonl");
 
-    assertEquals(new StoredSession(SID, 0, List.of()), store.load(SID));
-    store.append(SID, 0, List.of(added(Message.user("a"))));
-    assertEquals(1, Files.readAllLines(file()).size());
+    var thrown =
+        assertThrows(SessionStoreException.class, () -> SessionFile.requireNamed(path, elsewhere));
+
+    assertEquals(
+        "session file " + path + " resolves to " + elsewhere + ", outside its owner directory",
+        thrown.getMessage());
+  }
+
+  @Test
+  void aFileHoldingOnlyATornLineLoadsEmpty() throws IOException {
+    var store = FileSessionStore.of(directory());
+    var file = file(store);
+    Files.createDirectories(
+        file.getParent(),
+        PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+    Files.write(file, "{\"seq\":1".getBytes(UTF_8));
+
+    assertEquals(new StoredSession(SID, 0, List.of()), store.load(OWNER, SID));
+    store.append(OWNER, SID, 0, List.of(added(Message.user("a"))));
+    assertEquals(1, Files.readAllLines(file).size());
+  }
+
+  @Test
+  void principalsWithPathCharactersAreSafelyPartitioned() {
+    var store = FileSessionStore.of(directory());
+    var exotic = new Principal("../tenant/a:b", "..\\user/c?d");
+    store.append(exotic, SID, 0, List.of(added(Message.user("safe"))));
+
+    var file = store.path(exotic, SID);
+    assertTrue(file.startsWith(directory()));
+    assertEquals(List.of(Message.user("safe")), store.load(exotic, SID).history());
   }
 
   /** Both a load and another store's append fail, naming the file and line 2. */
-  private void assertLineTwoFailsEveryRead(SessionStore store) {
+  private void assertLineTwoFailsEveryRead(FileSessionStore store) {
     var other = FileSessionStore.of(directory());
+    var file = file(store);
 
-    var thrown = assertThrows(SessionStoreException.class, () -> store.load(SID));
+    var thrown = assertThrows(SessionStoreException.class, () -> store.load(OWNER, SID));
     var appending =
         assertThrows(
             SessionStoreException.class,
-            () -> other.append(SID, 2, List.of(added(Message.user("b")))));
+            () -> other.append(OWNER, SID, 2, List.of(added(Message.user("b")))));
 
-    assertEquals("session file " + file() + " line 2 is not a batch", thrown.getMessage());
+    assertEquals("session file " + file + " line 2 is not a batch", thrown.getMessage());
     assertEquals(thrown.getMessage(), appending.getMessage());
   }
 

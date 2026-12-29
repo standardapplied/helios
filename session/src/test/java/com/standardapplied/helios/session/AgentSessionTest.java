@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 import com.standardapplied.helios.core.common.CostEstimate;
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.model.Response.Usage;
 import com.standardapplied.helios.core.schema.OutputSchema;
 import com.standardapplied.helios.session.ask.AskUserQuestionRequest;
@@ -55,6 +56,11 @@ final class AgentSessionTest {
     @Override
     public String sessionId() {
       return "stub";
+    }
+
+    @Override
+    public Principal principal() {
+      return Principal.local();
     }
 
     @Override

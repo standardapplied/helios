@@ -5,6 +5,7 @@ package com.standardapplied.helios.session.loop;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.context.TokenCounter;
 import com.standardapplied.helios.session.ContextCompactor;
 import com.standardapplied.helios.session.ResultMessage;
@@ -51,7 +52,7 @@ final class AgentLoopStoredHistoryTest {
             new StopClassifier(collaborators.secrets()),
             TokenCounter.charBased(),
             ContextCompactor.disabled(),
-            StoredHistory.open(new RefusingStore(), state));
+            StoredHistory.open(new RefusingStore(), Principal.local(), state));
     var decisions = new ArrayList<Boolean>();
     queue.offer(UserMessage.text("first"));
 
@@ -74,12 +75,13 @@ final class AgentLoopStoredHistoryTest {
   private static final class RefusingStore implements SessionStore {
 
     @Override
-    public StoredSession load(String sessionId) {
+    public StoredSession load(Principal owner, String sessionId) {
       return new StoredSession(sessionId, 0, List.of());
     }
 
     @Override
-    public void append(String sessionId, long expectedLastSeq, List<SessionEntry> entries) {
+    public void append(
+        Principal owner, String sessionId, long expectedLastSeq, List<SessionEntry> entries) {
       throw new SessionStoreException("full", null);
     }
   }
