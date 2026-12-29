@@ -124,6 +124,7 @@ Each limit has its own terminal, and the next `send` starts a new run with fresh
 | `withStreamRetryPolicy(StreamRetryPolicy)` | retries of a turn that failed with a `TransientStreamException`, then `ErrorTransientStream` | 3 attempts in all, back-off from 1 s, ×4, capped at 30 s, ±25 % jitter |
 | `withStartTimeout(Duration)` | the execution provider's `onSessionStart` | 60 s |
 | `withMaxToolResultChars(int)` | characters of one tool result that enter history | 65,536 |
+| `withMaxConcurrentToolCalls(int)` | max concurrency-safe tool calls executed in parallel within one turn (`1` for serial) | 8 |
 
 A host that sets `StreamRetryPolicy.disabled()` and retries around the session reads the wait the
 provider asked for from `ErrorTransientStream.retryAfter()`: the `Retry-After` of the failing

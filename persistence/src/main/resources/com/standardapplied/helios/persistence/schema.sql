@@ -107,3 +107,7 @@ CREATE TABLE IF NOT EXISTS helios_session_entries (
 
 CREATE INDEX IF NOT EXISTS idx_helios_session_entries_replaced
     ON helios_session_entries (tenant, subject, session_id, seq) WHERE type = 'replaced';
+
+CREATE INDEX IF NOT EXISTS idx_helios_session_entries_messages_recent
+    ON helios_session_entries (tenant, subject, created_at DESC, session_id ASC, seq DESC)
+    WHERE type = 'message';
