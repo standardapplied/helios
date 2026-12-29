@@ -17,6 +17,7 @@ import com.standardapplied.helios.repl.ReplConfig;
 import com.standardapplied.helios.repl.execution.JShellExecutionProvider;
 import com.standardapplied.helios.repl.host.HostFunction;
 import com.standardapplied.helios.repl.host.HostParameter;
+import com.standardapplied.helios.repl.sandbox.JvmSandbox;
 import com.standardapplied.helios.session.AgentSession;
 import com.standardapplied.helios.session.SessionOptions;
 import com.standardapplied.helios.session.UserMessage;
@@ -48,7 +49,10 @@ final class SandboxSnippets {
 
     try (var executionProvider =
             JShellExecutionProvider.create(
-                ReplConfig.newBuilder().withHostFunction(quote).build());
+                ReplConfig.newBuilder()
+                    .withSandboxFactory(JvmSandbox.factory())
+                    .withHostFunction(quote)
+                    .build());
         var session =
             AgentSession.open(
                 SessionOptions.newBuilder()

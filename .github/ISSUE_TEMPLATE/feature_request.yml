@@ -1,0 +1,23 @@
+name: Feature request
+description: Propose a new capability, API improvement, or provider integration.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem statement
+      description: What are you trying to build, and what gap or friction in Helios is blocking you?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed design
+      description: Sketch the API or behavior you have in mind, keeping Helios's explicit, dependency-light philosophy in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Workarounds or existing Helios hooks/primitives you tried and why they fall short.

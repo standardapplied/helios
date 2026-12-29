@@ -19,9 +19,9 @@ import java.util.Objects;
  *
  * <p>Rates are the Standard paid-tier list prices of the Gemini API. Vertex AI, batch, flex and
  * priority tiers differ; build a {@link CostCalculator#staticTable(java.util.Map)} for those.
- * Per-request tool fees (grounding) and context-cache storage are not included. Google's pricing
- * page lists Gemini 3.8 Flash at double these rates from 2027-01-01. Prices change without a Helios
- * release; compare {@link #AS_OF} against the pricing page before trusting the numbers for billing.
+ * Per-request tool fees (grounding) and context-cache storage are not included. Gemini 3.8 Flash
+ * reflects the 2027-01-01 standard paid-tier rates. Prices change without a Helios release; compare
+ * {@link #AS_OF} against the pricing page before trusting the numbers for billing.
  *
  * <p>Gemini bills thinking tokens at the output rate and cached prompt tokens at the cached rate.
  * The Gemini provider reports a turn's usage in exactly that shape: its thought tokens are part of
@@ -32,7 +32,7 @@ import java.util.Objects;
 public final class GeminiPricing {
 
   /** The date these rates were last checked against Google's pricing page. */
-  public static final LocalDate AS_OF = LocalDate.of(2026, 12, 2);
+  public static final LocalDate AS_OF = LocalDate.of(2026, 12, 29);
 
   private GeminiPricing() {}
 
@@ -70,7 +70,7 @@ public final class GeminiPricing {
       case GEMINI_4_ARGON, GEMINI_4_CARBON -> pricing(4_000_000L, 20_000_000L, 200_000L);
       case GEMINI_4_NEON -> pricing(3_000_000L, 15_000_000L, 150_000L);
       case GEMINI_4_HYDROGEN -> pricing(1_500_000L, 7_500_000L, 75_000L);
-      case GEMINI_3_8_FLASH -> pricing(750_000L, 3_750_000L, 75_000L);
+      case GEMINI_3_8_FLASH -> pricing(1_500_000L, 7_500_000L, 150_000L);
     };
   }
 
