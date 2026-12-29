@@ -168,6 +168,7 @@ public final class ReadTool {
     return ToolBinding.newBuilder(tool)
         .withCategory(ToolCategory.READ)
         .withPathArgument(ToolBinding.PathArgument.required("path", workspace))
+        .withConcurrencySafe(true)
         .build();
   }
 

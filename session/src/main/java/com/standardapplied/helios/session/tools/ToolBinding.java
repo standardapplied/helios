@@ -45,6 +45,11 @@ import java.util.function.Predicate;
  * @param timeoutResolver function from a call's arguments to an optional per-call timeout override,
  *     clamped by the dispatcher to {@code [SessionLimits.toolTimeoutDefault(),
  *     SessionLimits.effectiveMaxToolTimeout()]}; non-null
+ * @param concurrencySafe whether calls to this tool may run concurrently with other
+ *     concurrency-safe calls emitted in the same model turn, bounded by {@link
+ *     com.standardapplied.helios.session.SessionLimits#maxConcurrentToolCalls()}. Defaults to
+ *     {@code false} (fail-safe); built-in stateless read tools ({@code Read}, {@code Grep}, {@code
+ *     Glob}, {@code LS}, {@code MemoryRead}) and {@code Agent} subagents opt in
  */
 public record ToolBinding(
     Tool tool,
@@ -52,7 +57,8 @@ public record ToolBinding(
     Function<Map<String, Object>, ToolPermissionKey> permissionKeyExtractor,
     Predicate<ToolVisibilityContext> visibility,
     Optional<PathArgument> pathArgument,
-    Function<Map<String, Object>, Optional<Duration>> timeoutResolver) {
+    Function<Map<String, Object>, Optional<Duration>> timeoutResolver,
+    boolean concurrencySafe) {
 
   /**
    * Canonical constructor.
@@ -140,6 +146,24 @@ public record ToolBinding(
    */
   public static Builder newBuilder(Tool tool) {
     return new Builder(tool);
+  }
+
+  /**
+   * Start a builder seeded with this binding's configuration so callers can override individual
+   * properties (such as {@link Builder#withConcurrencySafe(boolean)}) without repeating the rest.
+   *
+   * @return a builder pre-populated from this binding
+   */
+  public Builder toBuilder() {
+    var builder =
+        new Builder(tool)
+            .withCategory(category)
+            .withPermissionKeyExtractor(permissionKeyExtractor)
+            .withVisibility(visibility)
+            .withTimeoutResolver(timeoutResolver)
+            .withConcurrencySafe(concurrencySafe);
+    pathArgument.ifPresent(builder::withPathArgument);
+    return builder;
   }
 
   /**
@@ -248,6 +272,7 @@ public record ToolBinding(
     private Optional<PathArgument> pathArgument = Optional.empty();
     private Function<Map<String, Object>, Optional<Duration>> timeoutResolver =
         args -> Optional.empty();
+    private boolean concurrencySafe;
 
     private Builder(Tool tool) {
       this.tool = Objects.requireNonNull(tool, "tool must not be null");
@@ -327,6 +352,21 @@ public record ToolBinding(
     }
 
     /**
+     * Declare whether calls to this tool may run concurrently with other concurrency-safe calls
+     * emitted in the same model turn. Defaults to {@code false} (fail-safe) so stateful or
+     * order-dependent tools never race unexpectedly. Built-in stateless read tools ({@code Read},
+     * {@code Grep}, {@code Glob}, {@code LS}, {@code MemoryRead}) and {@code Agent} subagents set
+     * this to {@code true}; custom thread-safe, side-effect-free tools can opt in the same way.
+     *
+     * @param concurrencySafe {@code true} if concurrent execution within a turn is safe
+     * @return this builder
+     */
+    public Builder withConcurrencySafe(boolean concurrencySafe) {
+      this.concurrencySafe = concurrencySafe;
+      return this;
+    }
+
+    /**
      * Build the immutable binding.
      *
      * @return the binding
@@ -337,7 +377,8 @@ public record ToolBinding(
         throw new IllegalStateException("category is required");
       }
       var extractor = permissionKeyExtractor == null ? defaultExtractor() : permissionKeyExtractor;
-      return new ToolBinding(tool, category, extractor, visibility, pathArgument, timeoutResolver);
+      return new ToolBinding(
+          tool, category, extractor, visibility, pathArgument, timeoutResolver, concurrencySafe);
     }
 
     private Function<Map<String, Object>, ToolPermissionKey> defaultExtractor() {

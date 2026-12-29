@@ -900,9 +900,13 @@ public record SessionOptions(
      *       and its own fresh id.
      * </ul>
      *
-     * <p>A child runs in the foreground of the call; background work, delivering its result into
-     * this session and caps on concurrent children are the host's, linked with its own {@link
-     * #withTraceAttributes labels}.
+     * <p>A child runs in the foreground of its {@code Agent} call, and multiple {@code Agent} calls
+     * emitted in the same model turn run concurrently up to {@link
+     * SessionLimits#maxConcurrentToolCalls()}; any collaborators shared on the subagent's options
+     * ({@code model}, tools, hooks, {@code ExecutionProvider}, {@code MemoryBackend}, {@code
+     * SessionStore}) must be safe for concurrent calls when multiple {@code Agent} calls may run
+     * together. Background work and delivering results into a later turn remain the host's, linked
+     * with its own {@link #withTraceAttributes labels}.
      *
      * @param subagent non-null subagent
      * @return this builder

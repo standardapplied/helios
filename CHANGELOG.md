@@ -4,8 +4,24 @@ All notable changes to Helios are documented here. Versions follow [SemVer](http
 
 ## Unreleased
 
+### Added
+
+- Parallel dispatch for contiguous concurrency-safe tool calls in one model turn, bounded by
+  `SessionLimits.maxConcurrentToolCalls()` (`Builder.withMaxConcurrentToolCalls(int)`, default `8`,
+  `1` for strictly serial dispatch). `ToolBinding.Builder.withConcurrencySafe(boolean)` defaults to
+  `false` (fail-safe), `ToolBinding.toBuilder()` lets callers derive variants, and built-in
+  stateless read tools (`Read`, `Grep`, `Glob`, `LS`, `MemoryRead`) and `Agent` subagents opt in
+  (while `Skill`, `MemoryWrite`, `Execute`, and `AskUserQuestion` remain serial barriers).
+  `PreToolUse` hooks, authorization, `ToolResult` events, `PostToolUse` hooks, and history appends
+  preserve exact call order. Custom `MemoryBackend` implementations must allow concurrent
+  `view`/`list` calls (or configure `withMaxConcurrentToolCalls(1)`), and subagent collaborators
+  shared across parallel `Agent` calls must be thread-safe.
+
 ### Breaking
 
+- `ToolBinding` and `SessionLimits` canonical record constructors gain their new components
+  (`boolean concurrencySafe` and `int maxConcurrentToolCalls` respectively); callers using
+  builders are unaffected.
 - Promoted `Principal(String tenant, String subject)` from `helios-runtime` to
   `com.standardapplied.helios.core.common.Principal` (adding `Principal.local()` and public
   `Principal.isValidPart(String)`), threaded it through `SessionOptions`, `AgentSession`,

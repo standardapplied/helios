@@ -18,18 +18,21 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.logging.Logger;
 
 /**
- * Synchronous tool dispatch surface. The agent loop calls {@link #dispatch(ToolCall,
- * CancellationToken, Duration, Duration, Predicate)} once per tool call the model emits, one call
- * at a time; the dispatcher looks the call up in its {@link ToolRegistry} and runs it as a {@link
- * DispatchedCall} on a virtual thread of its own.
+ * Tool dispatch surface. The agent loop dispatches each tool call the model emits through {@link
+ * #dispatch(ToolCall, CancellationToken, Duration, Duration, Predicate)} (or {@link #launch} for
+ * concurrent waves of {@linkplain ToolBinding#concurrencySafe() concurrency-safe} calls); the
+ * dispatcher looks the call up in its {@link ToolRegistry} and runs it as a {@link DispatchedCall}
+ * on a virtual thread of its own.
  *
  * <p>Unknown tool names return a {@link ToolResult#notFound(String) not-found} result; the agent
  * loop feeds that result back to the model so it can self-correct rather than crash.
@@ -48,8 +51,9 @@ import java.util.logging.Logger;
  *
  * <h2>Thread-safety</h2>
  *
- * The agent loop dispatches one call at a time; {@link #awaitLiveCalls(long)} may run on another
- * thread, since the set of live calls is concurrent.
+ * Thread-safe: the agent loop may have multiple concurrency-safe calls in flight at once, and
+ * {@link #awaitLiveCalls(long)} may run on another thread, since both the live and abandoned call
+ * collections are concurrent.
  */
 public final class ToolDispatch {
 
@@ -63,7 +67,7 @@ public final class ToolDispatch {
   private final Set<DispatchedCall> liveCalls = ConcurrentHashMap.newKeySet();
   private final SessionEnding ending;
   private final Function<ToolCall, Optional<SessionLimits>> childLimits;
-  private volatile DispatchedCall abandoned;
+  private final Queue<DispatchedCall> abandoned = new ConcurrentLinkedQueue<>();
 
   /**
    * A dispatcher whose calls all run under the default deadline; {@code ending} records every
@@ -185,9 +189,10 @@ public final class ToolDispatch {
    * interrupt. While an abandoned call's work has not ended, every new call, of any category, is
    * {@link ToolOutcome.Rejected rejected} by {@code ToolDispatch} at once, its tool never started,
    * with the reason {@code tool '<name>' did not stop; no tool runs until it ends}, so a session
-   * leaks at most one call. The call's token is cancelled on a thread of its own, so a callback
-   * that blocks or throws holds up neither this method, the session's cancellation nor the
-   * interrupt. A tool's {@link Error} is rethrown as itself.
+   * leaks at most {@link SessionLimits#maxConcurrentToolCalls()} calls. The call's token is
+   * cancelled on a thread of its own, so a callback that blocks or throws holds up neither this
+   * method, the session's cancellation nor the interrupt. A tool's {@link Error} is rethrown as
+   * itself.
    *
    * @param call the call; non-null
    * @param cancellation the run's cancellation token; non-null
@@ -244,6 +249,21 @@ public final class ToolDispatch {
       Duration maxTimeout,
       Duration stopGrace,
       Predicate<String> withheld) {
+    return launch(call, cancellation, defaultTimeout, maxTimeout, stopGrace, withheld).await();
+  }
+
+  /**
+   * Validate, look up and start {@code call} on its worker virtual thread without blocking for its
+   * answer; callers collect the result through {@link PendingCall#await()}. Captures the current
+   * OpenTelemetry {@link io.opentelemetry.context.Context} on the calling thread for the worker.
+   */
+  PendingCall launch(
+      ToolCall call,
+      CancellationToken cancellation,
+      Duration defaultTimeout,
+      Duration maxTimeout,
+      Duration stopGrace,
+      Predicate<String> withheld) {
     Objects.requireNonNull(call, "call must not be null");
     Objects.requireNonNull(cancellation, "cancellation must not be null");
     Validate.positiveDuration("timeout", defaultTimeout);
@@ -258,13 +278,16 @@ public final class ToolDispatch {
 
     var binding = registry.get(call.name());
     if (binding.isEmpty()) {
-      return ToolResult.notFound(call.name());
+      return PendingCall.immediate(ToolResult.notFound(call.name()));
     }
-    var stuck = abandoned;
-    if (stuck != null && stuck.isRunning()) {
-      return ToolResult.rejected(
-          ToolDispatch.class.getSimpleName(),
-          "tool '" + stuck.call().name() + "' did not stop; no tool runs until it ends");
+    var stuck = runningAbandoned();
+    if (stuck.isPresent()) {
+      return PendingCall.immediate(
+          ToolResult.rejected(
+              ToolDispatch.class.getSimpleName(),
+              "tool '"
+                  + stuck.orElseThrow().call().name()
+                  + "' did not stop; no tool runs until it ends"));
     }
     var found = binding.orElseThrow();
     var own = childLimits.apply(call);
@@ -280,10 +303,16 @@ public final class ToolDispatch {
             effectiveTimeout,
             withheld,
             liveCalls,
-            left -> abandoned = left,
+            abandoned::add,
             ending);
     dispatched.start();
-    return dispatched.await(own.map(SessionLimits::stopGrace).orElse(stopGrace), own.isPresent());
+    return PendingCall.running(
+        dispatched, own.map(SessionLimits::stopGrace).orElse(stopGrace), own.isPresent());
+  }
+
+  private Optional<DispatchedCall> runningAbandoned() {
+    abandoned.removeIf(call -> !call.isRunning());
+    return Optional.ofNullable(abandoned.peek());
   }
 
   private static Duration resolveTimeout(

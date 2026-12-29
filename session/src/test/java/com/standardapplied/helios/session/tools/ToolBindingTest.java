@@ -47,7 +47,8 @@ final class ToolBindingTest {
                     args -> ToolPermissionKey.of("x"),
                     ctx -> true,
                     Optional.empty(),
-                    args -> Optional.empty()));
+                    args -> Optional.empty(),
+                    true));
     assertEquals("tool must not be null", ex.getMessage());
   }
 
@@ -63,7 +64,8 @@ final class ToolBindingTest {
                     args -> ToolPermissionKey.of("t"),
                     ctx -> true,
                     Optional.empty(),
-                    args -> Optional.empty()));
+                    args -> Optional.empty(),
+                    false));
     assertEquals("category must not be null", ex.getMessage());
   }
 
@@ -79,7 +81,8 @@ final class ToolBindingTest {
                     null,
                     ctx -> true,
                     Optional.empty(),
-                    args -> Optional.empty()));
+                    args -> Optional.empty(),
+                    true));
     assertEquals("permissionKeyExtractor must not be null", ex.getMessage());
   }
 
@@ -95,7 +98,8 @@ final class ToolBindingTest {
                     args -> ToolPermissionKey.of("t"),
                     null,
                     Optional.empty(),
-                    args -> Optional.empty()));
+                    args -> Optional.empty(),
+                    true));
     assertEquals("visibility must not be null", ex.getMessage());
   }
 
@@ -111,7 +115,8 @@ final class ToolBindingTest {
                     args -> ToolPermissionKey.of("t"),
                     ctx -> true,
                     null,
-                    args -> Optional.empty()));
+                    args -> Optional.empty(),
+                    true));
     assertEquals("pathArgument must not be null", ex.getMessage());
   }
 
@@ -127,7 +132,8 @@ final class ToolBindingTest {
                     args -> ToolPermissionKey.of("t"),
                     ctx -> true,
                     Optional.empty(),
-                    null));
+                    null,
+                    true));
     assertEquals("timeoutResolver must not be null", ex.getMessage());
   }
 
@@ -517,5 +523,47 @@ final class ToolBindingTest {
                 IllegalArgumentException.class,
                 () -> returnsZero.resolveTimeout(call("Run", Map.of())))
             .getMessage());
+  }
+
+  // ── concurrency safety ────────────────────────────────────────────────────
+
+  @Test
+  void concurrencySafeDefaultsToFalseAndAllowsExplicitOptIn() {
+    for (var category : ToolCategory.values()) {
+      assertFalse(
+          ToolBinding.newBuilder(dummyTool("t")).withCategory(category).build().concurrencySafe());
+      assertTrue(
+          ToolBinding.newBuilder(dummyTool("t"))
+              .withCategory(category)
+              .withConcurrencySafe(true)
+              .build()
+              .concurrencySafe());
+    }
+    assertFalse(
+        ToolBinding.newBuilder(dummyTool("r"))
+            .withCategory(ToolCategory.READ)
+            .withConcurrencySafe(true)
+            .withConcurrencySafe(false)
+            .build()
+            .concurrencySafe());
+  }
+
+  @Test
+  void toBuilderPreservesAllFieldsAndAllowsOverrides() {
+    var original =
+        ToolBinding.newBuilder(dummyTool("Read"))
+            .withCategory(ToolCategory.READ)
+            .withPathArgument(ToolBinding.PathArgument.required("path", DOTTED))
+            .withVisibility(ctx -> ctx.turnIndex() > 0)
+            .withTimeoutResolver(args -> Optional.of(Duration.ofSeconds(10)))
+            .withConcurrencySafe(true)
+            .build();
+    assertEquals(original, original.toBuilder().build());
+
+    var serial = original.toBuilder().withConcurrencySafe(false).build();
+    assertFalse(serial.concurrencySafe());
+    assertEquals(original.pathArgument(), serial.pathArgument());
+    assertEquals(
+        Optional.of(Duration.ofSeconds(10)), serial.resolveTimeout(call("Read", Map.of())));
   }
 }

@@ -22,6 +22,18 @@ import java.util.List;
  * <p>{@link FileSystemMemoryBackend} is the reference implementation; it maps {@code /memories/**}
  * to {@code <workspace>/.agent/memory/**} under the existing {@link
  * com.standardapplied.helios.session.files.WorkspaceRoot} path-jail.
+ *
+ * <h2>Thread-safety</h2>
+ *
+ * {@code MemoryRead} is marked {@linkplain
+ * com.standardapplied.helios.session.tools.ToolBinding#concurrencySafe() concurrency-safe}, so
+ * {@link #view(String)} and {@link #list(String)} may be invoked concurrently by parallel tool
+ * calls emitted in the same turn. {@code MemoryWrite} is not concurrency-safe and acts as a serial
+ * barrier, so writes never overlap with reads or other writes within one session. Implementations
+ * that cannot safely serve concurrent reads must either synchronise {@code view}/{@code list}
+ * internally or disable parallel tool dispatch via {@link
+ * com.standardapplied.helios.session.SessionLimits.Builder#withMaxConcurrentToolCalls(int)
+ * withMaxConcurrentToolCalls(1)}.
  */
 public interface MemoryBackend {
 

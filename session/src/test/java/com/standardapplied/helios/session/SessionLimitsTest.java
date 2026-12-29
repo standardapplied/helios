@@ -39,7 +39,8 @@ final class SessionLimitsTest {
             StreamRetryPolicy.defaults(),
             Duration.ofSeconds(7),
             2_048,
-            Optional.of(Duration.ofMinutes(5)));
+            Optional.of(Duration.ofMinutes(5)),
+            4);
     assertEquals(50, l.maxTurns());
     assertEquals(OptionalLong.of(12_500_000L), l.maxBudgetMicroUsd());
     assertEquals(Duration.ofMinutes(30), l.maxWallClock());
@@ -51,6 +52,7 @@ final class SessionLimitsTest {
     assertEquals(2_048, l.maxToolResultChars());
     assertEquals(Optional.of(Duration.ofMinutes(5)), l.maxToolTimeout());
     assertEquals(Duration.ofMinutes(5), l.effectiveMaxToolTimeout());
+    assertEquals(4, l.maxConcurrentToolCalls());
   }
 
   @Test
@@ -67,6 +69,7 @@ final class SessionLimitsTest {
     assertEquals(65_536, d.maxToolResultChars());
     assertTrue(d.maxToolTimeout().isEmpty());
     assertEquals(Duration.ofMinutes(2), d.effectiveMaxToolTimeout());
+    assertEquals(8, d.maxConcurrentToolCalls());
   }
 
   @Test
@@ -280,6 +283,7 @@ final class SessionLimitsTest {
             .withMaxContextTokens(75_000L)
             .withMaxToolResultChars(4_096)
             .withMaxToolTimeout(Duration.ofMinutes(10))
+            .withMaxConcurrentToolCalls(3)
             .build();
     assertEquals(original, original.toBuilder().build());
   }
@@ -302,7 +306,8 @@ final class SessionLimitsTest {
         StreamRetryPolicy.defaults(),
         fiveSec(),
         MAX_TOOL_RESULT_CHARS,
-        Optional.empty());
+        Optional.empty(),
+        8);
   }
 
   private static Duration oneHour() {
@@ -335,7 +340,8 @@ final class SessionLimitsTest {
                     null,
                     fiveSec(),
                     MAX_TOOL_RESULT_CHARS,
-                    Optional.empty()));
+                    Optional.empty(),
+                    8));
     assertEquals("streamRetryPolicy must not be null", ex.getMessage());
   }
 
@@ -387,7 +393,8 @@ final class SessionLimitsTest {
                     StreamRetryPolicy.defaults(),
                     fiveSec(),
                     1_023,
-                    Optional.empty()));
+                    Optional.empty(),
+                    8));
     assertEquals("maxToolResultChars must be at least 1024, got 1023", ex.getMessage());
   }
 
@@ -422,7 +429,8 @@ final class SessionLimitsTest {
                     StreamRetryPolicy.defaults(),
                     fiveSec(),
                     MAX_TOOL_RESULT_CHARS,
-                    null));
+                    null,
+                    8));
     assertEquals("maxToolTimeout must not be null", ex.getMessage());
   }
 
@@ -476,6 +484,29 @@ final class SessionLimitsTest {
             .build();
     assertEquals(Optional.of(Duration.ofSeconds(45)), limits.maxToolTimeout());
     assertEquals(Duration.ofSeconds(45), limits.effectiveMaxToolTimeout());
+  }
+
+  // ── maxConcurrentToolCalls ────────────────────────────────────────────────
+
+  @Test
+  void maxConcurrentToolCallsZeroAndNegativeRejected() {
+    var zero = SessionLimits.newBuilder().withMaxConcurrentToolCalls(0);
+    assertEquals(
+        "maxConcurrentToolCalls must be positive, got 0",
+        assertThrows(IllegalArgumentException.class, zero::build).getMessage());
+    var negative = SessionLimits.newBuilder().withMaxConcurrentToolCalls(-2);
+    assertEquals(
+        "maxConcurrentToolCalls must be positive, got -2",
+        assertThrows(IllegalArgumentException.class, negative::build).getMessage());
+  }
+
+  @Test
+  void maxConcurrentToolCallsOneAndHigherAcceptedAndPreservedByToBuilder() {
+    var serial = SessionLimits.newBuilder().withMaxConcurrentToolCalls(1).build();
+    assertEquals(1, serial.maxConcurrentToolCalls());
+    assertEquals(1, serial.toBuilder().build().maxConcurrentToolCalls());
+    var wide = SessionLimits.newBuilder().withMaxConcurrentToolCalls(16).build();
+    assertEquals(16, wide.maxConcurrentToolCalls());
   }
 
   // ── duration bound ────────────────────────────────────────────────────────

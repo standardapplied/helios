@@ -672,4 +672,104 @@ final class ToolDispatchTest {
                     k -> false));
     assertEquals("maxTimeout must be at least timeout (PT30S), got PT10S", ex.getMessage());
   }
+
+  @Test
+  void twoAbandonedParallelCallsRefuseSubsequentCallsUntilBothEnd() {
+    var bothEntered = new CountDownLatch(2);
+    var releaseFirst = new CountDownLatch(1);
+    var releaseSecond = new CountDownLatch(1);
+    var firstStuck =
+        binding(
+            "stuck-a",
+            ToolCategory.READ,
+            (args, ctx) -> {
+              bothEntered.countDown();
+              Uninterruptible.await(releaseFirst);
+              return ToolResult.success("a");
+            });
+    var secondStuck =
+        binding(
+            "stuck-b",
+            ToolCategory.READ,
+            (args, ctx) -> {
+              bothEntered.countDown();
+              Uninterruptible.await(releaseSecond);
+              return ToolResult.success("b");
+            });
+    var d = fixture.dispatcher(firstStuck, secondStuck, fixture.reader());
+    var token = new CancellationToken();
+    var p1 = d.launch(call("stuck-a"), token, NEVER, NEVER, SHORT, k -> false);
+    var p2 = d.launch(call("stuck-b"), token, NEVER, NEVER, SHORT, k -> false);
+    Await.latch("both stuck calls to enter", bothEntered);
+    d.expireLiveCalls();
+
+    assertEquals(ToolResult.unknown("stuck-a", NEVER), p1.await());
+    assertEquals(ToolResult.unknown("stuck-b", NEVER), p2.await());
+
+    var refusedWhileBoth = d.dispatch(call("read"), token, NEVER, NEVER, k -> false);
+    assertEquals(
+        ToolResult.rejected(
+            "ToolDispatch", "tool 'stuck-a' did not stop; no tool runs until it ends"),
+        refusedWhileBoth);
+
+    releaseFirst.countDown();
+    Await.until(
+        "first stuck call to finish",
+        () -> d.awaitLiveCalls(Await.passedDeadline()).equals(List.of(call("stuck-b"))));
+
+    var refusedWhileSecond = d.dispatch(call("read"), token, NEVER, NEVER, k -> false);
+    assertEquals(
+        ToolResult.rejected(
+            "ToolDispatch", "tool 'stuck-b' did not stop; no tool runs until it ends"),
+        refusedWhileSecond);
+
+    releaseSecond.countDown();
+    awaitIdle(d);
+    assertEquals(
+        ToolResult.success("read"), d.dispatch(call("read"), token, NEVER, NEVER, k -> false));
+  }
+
+  @Test
+  void unawaitedParallelCallEnforcesItsOwnDeadlineWhileEarlierCallBlocks() {
+    var releaseFirst = new CountDownLatch(1);
+    var secondStarted = new CountDownLatch(1);
+    var secondCancelled = new CountDownLatch(1);
+    var secondDone = new CountDownLatch(1);
+    var slow =
+        binding(
+            "slow",
+            ToolCategory.READ,
+            (args, ctx) -> {
+              Uninterruptible.await(releaseFirst);
+              return ToolResult.success("slow-ok");
+            });
+    var shortCall =
+        binding(
+            "short",
+            ToolCategory.READ,
+            (args, ctx) -> {
+              ctx.cancellation().onCancel(secondCancelled::countDown);
+              secondStarted.countDown();
+              try {
+                new CountDownLatch(1).await();
+              } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+              }
+              secondDone.countDown();
+              return ToolResult.success("late-success-must-not-win");
+            });
+    var d = fixture.dispatcher(slow, shortCall);
+    var token = new CancellationToken();
+    var shortTimeout = Duration.ofMillis(25);
+
+    var p1 = d.launch(call("slow"), token, NEVER, NEVER, NEVER, k -> false);
+    var p2 = d.launch(call("short"), token, shortTimeout, shortTimeout, NEVER, k -> false);
+    Await.latch("short call to start", secondStarted);
+    Await.latch("short call to time out independently while slow blocks", secondCancelled);
+    Await.latch("short call to finish after timeout before await", secondDone);
+
+    releaseFirst.countDown();
+    assertEquals(ToolResult.success("slow-ok"), p1.await());
+    assertEquals(ToolResult.timedOut("short", shortTimeout), p2.await());
+  }
 }

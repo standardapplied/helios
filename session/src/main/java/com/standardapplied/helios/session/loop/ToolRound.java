@@ -17,13 +17,25 @@ import com.standardapplied.helios.session.tools.ToolBinding;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CancellationException;
 import java.util.function.Predicate;
 
 /**
- * Runs the tool calls of one model turn serially: runs the {@code PreToolUse} chain, authorizes the
- * call it leaves through {@link ToolAuthorization}, dispatches that exact call through {@link
- * ToolDispatch}, fires {@code PostToolUse}, and appends each result to the history. No hook runs
- * between authorization and dispatch, so the call that was authorized is the call that runs.
+ * Runs the tool calls of one model turn: runs the {@code PreToolUse} chain, authorizes the call it
+ * leaves through {@link ToolAuthorization}, dispatches that exact call through {@link
+ * ToolDispatch}, fires {@code PostToolUse}, and appends each result to the history in exact call
+ * order. No hook runs between authorization and dispatch, so the call that was authorized is the
+ * call that runs.
+ *
+ * <p>Contiguous calls whose {@link ToolBinding#concurrencySafe()} is {@code true} run in parallel
+ * waves bounded by {@link SessionLimits#maxConcurrentToolCalls()}: {@code PreToolUse} hooks and
+ * authorization run serially on the loop thread in call order, admitted calls launch concurrently
+ * on virtual threads (each capturing its own OpenTelemetry tool span), and {@code ToolResult}
+ * events, {@code PostToolUse} hooks and history appends still complete in deterministic call order.
+ * Non-concurrency-safe calls (or any call when {@code maxConcurrentToolCalls == 1}) act as barriers
+ * and run alone. If a hook stops the run or a tool throws a host {@link Error}, unawaited calls in
+ * the active wave are cancelled immediately.
  *
  * <p>Each result's output, whether a tool produced it or the round substituted it, is redacted once
  * against the session's secret registry before its {@link QueryEvent.ToolResult} is emitted, so the
@@ -68,7 +80,7 @@ final class ToolRound {
    * The call to run after {@code PreToolUse}, the result standing in for its dispatch, and what was
    * redacted from that result's reason.
    */
-  private record PlannedCall(
+  record PlannedCall(
       ToolCall call,
       ToolResult substitute,
       Map<String, Integer> redactions,
@@ -105,21 +117,60 @@ final class ToolRound {
   }
 
   /**
-   * Run every call in order.
+   * Run every call, executing contiguous concurrency-safe runs in parallel up to {@link
+   * SessionLimits#maxConcurrentToolCalls()} while completing hooks and history in call order.
    *
    * @return {@code true} if a hook terminated the session mid-round
    */
   boolean run(SessionState state, List<ToolCall> toolCalls, SessionLimits limits) {
-    for (var i = 0; i < toolCalls.size(); i++) {
-      var isLast = i == toolCalls.size() - 1;
-      if (runOne(state, toolCalls.get(i), limits, isLast)) {
+    var concurrency = limits.maxConcurrentToolCalls();
+    var i = 0;
+    while (i < toolCalls.size()) {
+      var call = toolCalls.get(i);
+      if (concurrency <= 1 || !isConcurrencySafe(call)) {
+        if (runOne(state, call, limits, i == toolCalls.size() - 1)) {
+          return true;
+        }
+        i++;
+        continue;
+      }
+      var end = i + 1;
+      while (end < toolCalls.size() && isConcurrencySafe(toolCalls.get(end))) {
+        end++;
+      }
+      var stopped =
+          end - i == 1
+              ? runOne(state, call, limits, end == toolCalls.size())
+              : new ToolWave(this, state, limits, concurrency).run(toolCalls, i, end);
+      if (stopped) {
         return true;
       }
+      i = end;
     }
     return false;
   }
 
+  private boolean isConcurrencySafe(ToolCall call) {
+    return collaborators
+        .toolDispatch()
+        .registry()
+        .get(call.name())
+        .map(ToolBinding::concurrencySafe)
+        .orElse(false);
+  }
+
   private boolean runOne(SessionState state, ToolCall call, SessionLimits limits, boolean isLast) {
+    var planned = plan(state, call);
+    if (planned.isEmpty()) {
+      return true;
+    }
+    var p = planned.orElseThrow();
+    var pending = p.substitute() == null ? launch(state, p, limits) : null;
+    return finish(state, p, resolveRaw(state, p, pending), limits, isLast);
+  }
+
+  Optional<PlannedCall> plan(SessionState state, ToolCall call) {
+    rethrowHostError(state);
     var chain = collaborators.hooks().firePreToolUse(call, collaborators.hookContext(state));
     emitMutations(state, call, chain.mutations());
     var finalCall = chain.call();
@@ -127,26 +178,23 @@ final class ToolRound {
     return switch (chain.decision().outcome()) {
       case HookOutcome.Stop stop -> {
         effects.stop(state, hookName, HookPhase.PRE_TOOL_USE, stop);
-        yield true;
+        yield Optional.empty();
       }
       case HookOutcome.Block block -> {
         emitter.emitHookFired(state, hookName, HookPhase.PRE_TOOL_USE, block);
-        yield complete(state, block(state, finalCall, hookName, block.reason()), limits, isLast);
+        yield Optional.of(block(state, finalCall, hookName, block.reason()));
       }
       case HookOutcome.Inject inject -> {
         effects.inject(state, hookName, HookPhase.PRE_TOOL_USE, inject);
-        yield complete(
-            state,
+        yield Optional.of(
             new PlannedCall(
                 finalCall,
                 ToolResult.rejected(hookName, "hook injected a user message"),
                 Map.of(),
-                ToolAuthorization.NOTHING_WITHHELD),
-            limits,
-            isLast);
+                ToolAuthorization.NOTHING_WITHHELD));
       }
       case HookOutcome.Continue _, HookOutcome.MutateArgs _ ->
-          complete(state, authorize(state, finalCall), limits, isLast);
+          Optional.of(authorize(state, finalCall));
     };
   }
 
@@ -214,6 +262,7 @@ final class ToolRound {
             collaborators.permission(),
             collaborators.secrets(),
             call);
+    rethrowHostError(state);
     return switch (verdict) {
       case ToolAuthorization.Refused refused ->
           block(state, call, Permission.NAME, refused.reason());
@@ -248,20 +297,51 @@ final class ToolRound {
         call, ToolResult.rejected(by, text), redacted.counts(), ToolAuthorization.NOTHING_WITHHELD);
   }
 
-  private ToolResult dispatch(SessionState state, PlannedCall planned, SessionLimits limits) {
+  PendingCall launch(SessionState state, PlannedCall planned, SessionLimits limits) {
     try (var scope = collaborators.spans().toolCall(state, planned.call()).makeCurrent()) {
       return collaborators
           .toolDispatch()
-          .dispatch(
+          .launch(
               planned.call(),
               state.cancellation(),
               limits.toolTimeoutDefault(),
               limits.effectiveMaxToolTimeout(),
               limits.stopGrace(),
               planned.withheld());
+    } catch (CancellationException e) {
+      return PendingCall.immediate(cancelledResult(state, planned.call(), e));
     } catch (RuntimeException e) {
-      return ToolResult.threw(planned.call().name(), e);
+      return PendingCall.immediate(ToolResult.threw(planned.call().name(), e));
     }
+  }
+
+  ToolResult resolveRaw(SessionState state, PlannedCall planned, PendingCall pending) {
+    if (pending == null) {
+      return planned.substitute();
+    }
+    var call = planned.call();
+    ToolResult result;
+    try {
+      result = pending.await();
+    } catch (CancellationException e) {
+      result = cancelledResult(state, call, e);
+    } catch (RuntimeException e) {
+      result = ToolResult.threw(call.name(), e);
+    }
+    return suggestingOffered(state, call, result);
+  }
+
+  static void rethrowHostError(SessionState state) {
+    var hostError = state.ending().first();
+    if (hostError.isPresent()) {
+      throw hostError.orElseThrow();
+    }
+  }
+
+  private static ToolResult cancelledResult(
+      SessionState state, ToolCall call, CancellationException e) {
+    rethrowHostError(state);
+    return ToolResult.threw(call.name(), e);
   }
 
   /**
@@ -280,16 +360,17 @@ final class ToolRound {
   }
 
   /**
-   * Run the planned call, or take its substitute, emit its redacted result and apply the {@code
-   * PostToolUse} hooks to it; returns {@code true} when a hook stopped the session.
+   * Emit {@code raw} redacted and apply the {@code PostToolUse} hooks to it; returns {@code true}
+   * when a hook stopped the session.
    */
-  private boolean complete(
-      SessionState state, PlannedCall planned, SessionLimits limits, boolean isLast) {
+  boolean finish(
+      SessionState state,
+      PlannedCall planned,
+      ToolResult raw,
+      SessionLimits limits,
+      boolean isLast) {
+    rethrowHostError(state);
     var call = planned.call();
-    var raw =
-        planned.substitute() == null
-            ? suggestingOffered(state, call, dispatch(state, planned, limits))
-            : planned.substitute();
     var result = emitRedacted(state, call, raw, planned.redactions());
     var decision =
         collaborators.hooks().firePostToolUse(call, result, collaborators.hookContext(state));

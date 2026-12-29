@@ -130,6 +130,7 @@ public final class GrepTool {
         .withPathArgument(
             ToolBinding.PathArgument.optional("path", ".", workspace)
                 .withContentRulesOf(ReadTool.NAME))
+        .withConcurrencySafe(true)
         .build();
   }
 

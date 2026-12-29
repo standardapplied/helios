@@ -26,6 +26,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.concurrent.CompletionException;
 import java.util.stream.Collectors;
 
@@ -60,8 +61,14 @@ final class AgentTool {
    * @param runId the parent run's id
    * @param toolCallId the id of the {@code Agent} call
    * @param totals the parent run's totals
+   * @param maxBudgetMicroUsd the parent run's budget ceiling, if any
    */
-  record Parent(String sessionId, String runId, String toolCallId, SessionTotals totals) {
+  record Parent(
+      String sessionId,
+      String runId,
+      String toolCallId,
+      SessionTotals totals,
+      OptionalLong maxBudgetMicroUsd) {
 
     /** The attributes of the child's run spans that name this run and call. */
     Map<String, String> linkage() {
@@ -119,6 +126,7 @@ final class AgentTool {
         .withCategory(ToolCategory.EXECUTION)
         .withPermissionKeyExtractor(
             args -> new ToolPermissionKey(NAME, ToolArgs.stringArg(args, "agent")))
+        .withConcurrencySafe(true)
         .build();
   }
 
@@ -158,7 +166,11 @@ final class AgentTool {
     }
     var parent =
         new Parent(
-            run.sessionId(), run.runId(), ToolDispatch.callOfThisThread().id(), run.totals());
+            run.sessionId(),
+            run.runId(),
+            ToolDispatch.callOfThisThread().id(),
+            run.totals(),
+            limits.maxBudgetMicroUsd());
     AgentSessionImpl child;
     try {
       child = new AgentSessionImpl(options.get(), Optional.of(parent));

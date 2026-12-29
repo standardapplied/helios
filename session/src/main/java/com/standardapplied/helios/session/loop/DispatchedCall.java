@@ -61,6 +61,9 @@ final class DispatchedCall {
   private final Consumer<DispatchedCall> abandoned;
   private final SessionEnding ending;
   private final Thread worker;
+  private final Object timeoutLock = new Object();
+  private boolean timedOut;
+  private long timedOutAt;
   private volatile CancellationToken.Registration parentLink = CancellationToken.Registration.NOOP;
   private volatile ToolResult answerOnceTimedOut;
 
@@ -90,7 +93,11 @@ final class DispatchedCall {
             .unstarted(Context.current().wrap(this::work));
   }
 
-  /** Link the call to its parent token, add it to the live calls and start its worker. */
+  /**
+   * Link the call to its parent token, add it to the live calls, start its worker and start its
+   * independent deadline watchdog so concurrent calls enforce their deadlines before {@link #await}
+   * is reached.
+   */
   void start() {
     parentLink =
         parent.onCancel(
@@ -100,6 +107,20 @@ final class DispatchedCall {
             });
     liveCalls.add(this);
     worker.start();
+    Thread.ofVirtual().name("helios-tool-deadline-" + call.name()).start(this::watchDeadline);
+  }
+
+  private void watchDeadline() {
+    var latch = new CountDownLatch(1);
+    answer.whenComplete((result, failure) -> latch.countDown());
+    ended.whenComplete((result, failure) -> latch.countDown());
+    try {
+      if (!latch.await(deadline - System.nanoTime(), TimeUnit.NANOSECONDS)) {
+        expire();
+      }
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
   }
 
   ToolCall call() {
@@ -189,9 +210,26 @@ final class DispatchedCall {
     return settled;
   }
 
-  /** Settle the answer with a {@link TimeoutException}, as the deadline does, unless it settled. */
+  /**
+   * Settle the answer with a {@link TimeoutException}, record when expiration began, and cancel the
+   * call immediately so it begins stopping within {@code stopGrace} even before {@link #await}
+   * runs.
+   */
   void expire() {
-    answer.completeExceptionally(new TimeoutException());
+    if (answer.completeExceptionally(new TimeoutException())) {
+      ensureTimedOut();
+    }
+  }
+
+  private long ensureTimedOut() {
+    synchronized (timeoutLock) {
+      if (!timedOut) {
+        timedOut = true;
+        timedOutAt = System.nanoTime();
+        cancel("tool '" + call.name() + "' timed out after " + timeout);
+      }
+      return timedOutAt;
+    }
   }
 
   private ToolResult expired(Throwable cause, Duration stopGrace, boolean answersLate) {
@@ -201,11 +239,9 @@ final class DispatchedCall {
     if (!(cause instanceof TimeoutException)) {
       return ToolResult.threw(call.name(), cause);
     }
-    cancel("tool '" + call.name() + "' timed out after " + timeout);
+    var graceDeadline = ensureTimedOut() + TimeUnit.NANOSECONDS.convert(stopGrace);
     try {
-      settlesBy(
-          CompletableFuture.anyOf(ended, sessionCancelled),
-          System.nanoTime() + TimeUnit.NANOSECONDS.convert(stopGrace));
+      settlesBy(CompletableFuture.anyOf(ended, sessionCancelled), graceDeadline);
     } catch (InterruptedException e) {
       throw interrupted();
     }
@@ -217,13 +253,24 @@ final class DispatchedCall {
   }
 
   /**
+   * Cancel an unawaited call and, if its work still runs, record it as abandoned so the dispatcher
+   * refuses later calls across runs until it stops.
+   */
+  void abandon(String reason) {
+    cancel(reason);
+    if (isRunning()) {
+      abandoned.accept(this);
+    }
+  }
+
+  /**
    * Settle the answer with a {@link CancellationException} unless it has settled, claim the call's
    * token for cancellation unless the worker has ended, and interrupt the worker. The answer
    * settles first, so a tool that returns because it was woken cannot answer in its place, and the
    * token is claimed before the interrupt, so a worker that ends because it was woken cannot claim
    * it first.
    */
-  private void cancel(String reason) {
+  void cancel(String reason) {
     answer.completeExceptionally(new CancellationException(reason));
     if (tokenClaimed.compareAndSet(false, true)) {
       token.cancelAsync(reason, ending::fail).thenRun(() -> tokenSettled.complete(null));
