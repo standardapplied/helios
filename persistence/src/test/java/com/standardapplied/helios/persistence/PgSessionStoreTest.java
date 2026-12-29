@@ -362,6 +362,15 @@ final class PgSessionStoreTest extends SessionStoreContract implements SessionLo
               "helios_annotations",
               "helios_session_entries"),
           tables);
+
+      var sessionIndexes =
+          tx.query(
+                  "SELECT indexname FROM pg_indexes"
+                      + " WHERE schemaname = 'fresh' AND tablename = 'helios_session_entries'")
+              .map(row -> row.column("indexname").getString())
+              .collect(Collectors.toSet());
+      assertTrue(sessionIndexes.contains("idx_helios_session_entries_replaced"));
+      assertTrue(sessionIndexes.contains("idx_helios_session_entries_messages_recent"));
     } finally {
       tx.rollback();
     }

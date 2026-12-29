@@ -347,8 +347,7 @@ vulnerabilities, and it cannot see:
   project rather than the Maven coordinate is not matched.
 - **Code shaded into a dependency**, such as the SCRAM client inside pgJDBC, unless the advisory
   is filed against the outer artifact.
-- **The JDK** (including `jdk.jshell` and `jdk.compiler`, which the REPL sandbox runs on) and the
-  host's libc, which `helios-session` calls through the foreign-function API.
+- **The JDK** and the host's libc, which `helios-session` calls through the foreign-function API.
 - **Build tooling**: Maven plugins and their dependencies (the `mutation` profile's `pitest-maven`
   and `pitest-junit5-plugin` among them), GitHub Actions, the OSV-Scanner binary itself, and the
   container images tests start (`postgres:17-alpine`).

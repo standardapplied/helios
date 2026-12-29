@@ -49,6 +49,9 @@ All notable changes to Helios are documented here. Versions follow [SemVer](http
     DROP INDEX IF EXISTS idx_helios_session_entries_replaced;
     CREATE INDEX idx_helios_session_entries_replaced
         ON helios_session_entries (tenant, subject, session_id, seq) WHERE type = 'replaced';
+    CREATE INDEX IF NOT EXISTS idx_helios_session_entries_messages_recent
+        ON helios_session_entries (tenant, subject, created_at DESC, session_id ASC, seq DESC)
+        WHERE type = 'message';
     ALTER TABLE helios_session_entries
         ALTER COLUMN tenant  DROP DEFAULT,
         ALTER COLUMN subject DROP DEFAULT;
