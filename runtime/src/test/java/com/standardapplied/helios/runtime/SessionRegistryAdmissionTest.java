@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.model.CancellationToken;
 import com.standardapplied.helios.core.test.Await;
 import com.standardapplied.helios.core.tool.SessionContext;
@@ -103,7 +104,7 @@ final class SessionRegistryAdmissionTest {
     var executor = Executors.newVirtualThreadPerTaskExecutor();
     var creates = new ArrayList<Future<?>>();
     for (var owner : owners) {
-      var options = options();
+      var options = options(owner);
       creates.add(
           executor.submit(
               () -> {
@@ -355,9 +356,9 @@ final class SessionRegistryAdmissionTest {
   void aSpentReservationRegistersNothingMoreAndGivesNothingBack() {
     var registry = stubs().withMaxSessions(1).build();
     var reservation = registry.reserve(ALICE);
-    reservation.register(options());
+    reservation.register(options(ALICE));
 
-    var ex = assertThrows(IllegalStateException.class, () -> reservation.register(options()));
+    var ex = assertThrows(IllegalStateException.class, () -> reservation.register(options(ALICE)));
     reservation.close();
 
     assertEquals("reservation already spent", ex.getMessage());
@@ -371,7 +372,7 @@ final class SessionRegistryAdmissionTest {
     var reservation = registry.reserve(ALICE);
     reservation.close();
 
-    var ex = assertThrows(IllegalStateException.class, () -> reservation.register(options()));
+    var ex = assertThrows(IllegalStateException.class, () -> reservation.register(options(ALICE)));
 
     assertEquals("reservation already spent", ex.getMessage());
     assertEquals(0, registry.size());
@@ -383,7 +384,7 @@ final class SessionRegistryAdmissionTest {
     var reservation = registry.reserve(ALICE);
 
     var ex = assertThrows(NullPointerException.class, () -> reservation.register(null));
-    reservation.register(options());
+    reservation.register(options(ALICE));
 
     assertEquals("options must not be null", ex.getMessage());
     assertEquals(1, registry.size());
@@ -414,10 +415,13 @@ final class SessionRegistryAdmissionTest {
   @Test
   void aDuplicateIdGivesItsReservationBack() {
     var registry = stubs().withMaxSessions(2).build();
-    var options = options();
+    var options = options(ALICE);
     registry.create(options, ALICE);
 
-    var ex = assertThrows(IllegalStateException.class, () -> registry.create(options, EVE));
+    var ex =
+        assertThrows(
+            IllegalStateException.class,
+            () -> registry.create(options.toBuilder().withPrincipal(EVE).build(), EVE));
     create(registry, EVE);
 
     assertEquals("session id already registered: " + options.sessionId(), ex.getMessage());
@@ -458,7 +462,7 @@ final class SessionRegistryAdmissionTest {
   @Test
   void aSessionClosedAtWorkAndItsSuccessorUnderTheSameIdEachReleaseOnlyTheirOwnCharge() {
     var registry = stubs().withMaxSessions(2).build();
-    var options = options();
+    var options = options(ALICE);
     var working = (StubSession) registry.create(options, ALICE);
     registry.lookup(working.sessionId(), ALICE).orElseThrow().send(UserMessage.text("go"));
     registry.close(working.sessionId(), ALICE);
@@ -484,21 +488,22 @@ final class SessionRegistryAdmissionTest {
             .withMaxSessions(1)
             .withMaxSessionsPerPrincipal(1)
             .build();
-    var first = registry.create(withProvider(provider), ALICE);
+    var first = registry.create(withProvider(provider, ALICE), ALICE);
     var closing = CompletableFuture.supplyAsync(() -> registry.close(first.sessionId(), ALICE));
     try {
       Await.latch("the first session's provider cleanup", provider.ending);
 
       var refused =
           assertThrows(
-              SessionCapacityException.class, () -> registry.create(withProvider(provider), ALICE));
+              SessionCapacityException.class,
+              () -> registry.create(withProvider(provider, ALICE), ALICE));
       assertEquals("sessions of the principal at cap 1", refused.getMessage());
       assertFalse(closing.isDone());
     } finally {
       provider.release.countDown();
     }
     assertTrue(Await.value("the close of the first session", closing));
-    registry.create(withProvider(provider), ALICE);
+    registry.create(withProvider(provider, ALICE), ALICE);
     assertEquals(2, provider.started.get());
     registry.closeAll();
   }
@@ -544,7 +549,7 @@ final class SessionRegistryAdmissionTest {
   }
 
   private StubSession create(SessionRegistry registry, Principal owner) {
-    return (StubSession) registry.create(options(), owner);
+    return (StubSession) registry.create(options(owner), owner);
   }
 
   private StubSession startedSession(SessionRegistry registry, Principal owner) {
@@ -553,10 +558,11 @@ final class SessionRegistryAdmissionTest {
     return session;
   }
 
-  private SessionOptions withProvider(ExecutionProvider provider) {
+  private SessionOptions withProvider(ExecutionProvider provider, Principal owner) {
     return SessionOptions.newBuilder()
         .withModel(ScriptedModel.newBuilder().withTextTurn("x").build())
         .withSessionId("s" + ids.incrementAndGet())
+        .withPrincipal(owner)
         .withExecutionProvider(provider)
         .build();
   }
@@ -592,10 +598,11 @@ final class SessionRegistryAdmissionTest {
     }
   }
 
-  private SessionOptions options() {
+  private SessionOptions options(Principal owner) {
     return SessionOptions.newBuilder()
         .withModel(ScriptedModel.newBuilder().withTextTurn("x").build())
         .withSessionId("s" + ids.incrementAndGet())
+        .withPrincipal(owner)
         .build();
   }
 }

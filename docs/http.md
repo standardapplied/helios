@@ -14,8 +14,8 @@ local server to start from. Back to the [README](../README.md).
 ## Routes
 
 `RuntimeServer` mounts the routes under `/v1` (`withRoutePrefix` changes it). An options factory
-builds each session's `SessionOptions` from a `SessionRequest`, whose `sessionId()` the options
-must use and whose `owner()` is the authenticated `Principal`.
+builds each session's `SessionOptions` from a `SessionRequest`, whose `sessionId()` and `owner()`
+the options must match (`withSessionId(request.sessionId()).withPrincipal(request.owner())`).
 
 | Route | Does |
 |---|---|
@@ -89,6 +89,7 @@ var server =
                 SessionOptions.newBuilder()
                     .withModel(model)
                     .withSessionId(request.sessionId())
+                    .withPrincipal(request.owner())
                     .withSystemPrompt(promptFor(request.owner().tenant()))
                     .build())
         .withHost("0.0.0.0")

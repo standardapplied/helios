@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.model.BlockingModel;
 import com.standardapplied.helios.core.model.Message;
 import com.standardapplied.helios.core.model.Response;
@@ -173,6 +174,7 @@ final class TrustedProxyAuthenticatorTest {
                         SessionOptions.newBuilder()
                             .withModel(idleModel())
                             .withSessionId(request.sessionId())
+                            .withPrincipal(request.owner())
                             .build())
                 .withHost("0.0.0.0")
                 .withAuthenticator(authenticator)

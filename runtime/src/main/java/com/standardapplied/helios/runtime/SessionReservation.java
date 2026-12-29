@@ -2,6 +2,7 @@
 
 package com.standardapplied.helios.runtime;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.session.AgentSession;
 import com.standardapplied.helios.session.SessionOptions;
 import java.util.Objects;
@@ -38,14 +39,21 @@ final class SessionReservation implements AutoCloseable {
    * the principal that reserved it. If the factory fails or the id is already registered, the
    * reservation is given back and the session the factory built is closed.
    *
-   * @param options the session's composition; non-null
+   * @param options the session's composition; non-null, with {@link SessionOptions#principal()}
+   *     equal to the reserving owner
    * @return the freshly-created, unstarted session
    * @throws NullPointerException if {@code options} is null or the factory returned null
+   * @throws IllegalArgumentException if {@code options.principal()} does not equal the reserving
+   *     owner
    * @throws IllegalStateException if the reservation is already spent, or a session with the same
    *     id is already registered
    */
   AgentSession register(SessionOptions options) {
     Objects.requireNonNull(options, "options must not be null");
+    if (!options.principal().equals(owner)) {
+      throw new IllegalArgumentException(
+          "session options principal " + options.principal() + " does not match owner " + owner);
+    }
     if (!spent.compareAndSet(false, true)) {
       throw new IllegalStateException("reservation already spent");
     }

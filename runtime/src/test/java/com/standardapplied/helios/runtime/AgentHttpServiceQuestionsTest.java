@@ -5,6 +5,7 @@ package com.standardapplied.helios.runtime;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.model.ToolCall;
 import com.standardapplied.helios.core.test.Await;
 import com.standardapplied.helios.core.tool.Tool;
@@ -386,6 +387,7 @@ final class AgentHttpServiceQuestionsTest {
     return SessionOptions.newBuilder()
         .withModel(model)
         .withSessionId(request.sessionId())
+        .withPrincipal(request.owner())
         .withTools(List.of(binding))
         .withAskUserQuestion()
         .withPermission(Permission.empty(PermissionMode.DEFAULT))

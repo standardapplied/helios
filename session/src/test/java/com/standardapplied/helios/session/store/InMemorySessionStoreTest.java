@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.model.Message;
 import com.standardapplied.helios.session.test.SessionStoreContract;
 import java.util.List;
@@ -20,17 +21,20 @@ final class InMemorySessionStoreTest extends SessionStoreContract {
   }
 
   @Test
-  void entriesAreTheWholeLogAndDeleteRemovesIt() {
+  void entriesAreTheWholeLogAndDeleteRemovesOnlyThatOwnersSession() {
     var store = new InMemorySessionStore();
+    var other = new Principal("acme", "bob");
     var log =
         List.of(added(Message.user("a")), replaced(Message.user("s")), added(Message.user("b")));
-    store.append(SID, 0, log);
+    store.append(OWNER, SID, 0, log);
+    store.append(other, SID, 0, List.of(added(Message.user("other"))));
 
-    assertEquals(log, store.entries(SID));
-    assertTrue(store.delete(SID));
-    assertFalse(store.delete(SID));
-    assertEquals(List.of(), store.entries(SID));
-    assertEquals(0, store.load(SID).lastSeq());
+    assertEquals(log, store.entries(OWNER, SID));
+    assertTrue(store.delete(OWNER, SID));
+    assertFalse(store.delete(OWNER, SID));
+    assertEquals(List.of(), store.entries(OWNER, SID));
+    assertEquals(0, store.load(OWNER, SID).lastSeq());
+    assertEquals(1, store.load(other, SID).lastSeq());
   }
 
   @Test
@@ -39,8 +43,18 @@ final class InMemorySessionStoreTest extends SessionStoreContract {
 
     assertThrows(
         SessionConflictException.class,
-        () -> store.append(SID, 3, List.of(added(Message.user("a")))));
+        () -> store.append(OWNER, SID, 3, List.of(added(Message.user("a")))));
 
-    assertFalse(store.delete(SID));
+    assertFalse(store.delete(OWNER, SID));
+  }
+
+  @Test
+  void entriesAndDeleteRejectNullOwnerAndInvalidSessionId() {
+    var store = new InMemorySessionStore();
+
+    assertThrows(NullPointerException.class, () -> store.entries(null, SID));
+    assertThrows(NullPointerException.class, () -> store.delete(null, SID));
+    assertThrows(IllegalArgumentException.class, () -> store.entries(OWNER, "../escape"));
+    assertThrows(IllegalArgumentException.class, () -> store.delete(OWNER, "../escape"));
   }
 }

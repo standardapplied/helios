@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.model.FileReference;
 import com.standardapplied.helios.core.model.InlineFile;
 import com.standardapplied.helios.core.model.Message;
@@ -49,6 +50,9 @@ public abstract class SessionStoreContract {
 
   /** The session the cases write. */
   protected static final String SID = "chat-1";
+
+  /** The owner the cases write under. */
+  protected static final Principal OWNER = new Principal("acme", "alice");
 
   private static final Instant AT = Instant.parse("2026-10-27T10:00:00Z");
 
@@ -120,66 +124,67 @@ public abstract class SessionStoreContract {
 
   @Test
   void anUnknownSessionLoadsEmptyAtZero() {
-    assertEquals(new StoredSession(SID, 0, List.of()), store().load(SID));
+    assertEquals(new StoredSession(SID, 0, List.of()), store().load(OWNER, SID));
   }
 
   @Test
   void appendsAssignDenseSequenceNumbers() {
     var store = store();
-    store.append(SID, 0, List.of(added(Message.user("a")), added(Message.assistant("b"))));
-    store.append(SID, 2, List.of(added(Message.user("c"))));
+    store.append(OWNER, SID, 0, List.of(added(Message.user("a")), added(Message.assistant("b"))));
+    store.append(OWNER, SID, 2, List.of(added(Message.user("c"))));
 
     assertEquals(
         new StoredSession(
             SID, 3, List.of(Message.user("a"), Message.assistant("b"), Message.user("c"))),
-        store.load(SID));
+        store.load(OWNER, SID));
   }
 
   @Test
   void aStaleAppendConflictsAndWritesNothing() {
     var store = store();
-    store.append(SID, 0, List.of(added(Message.user("a"))));
+    store.append(OWNER, SID, 0, List.of(added(Message.user("a"))));
 
     var behind =
         assertThrows(
             SessionConflictException.class,
-            () -> store.append(SID, 0, List.of(added(Message.user("b")))));
+            () -> store.append(OWNER, SID, 0, List.of(added(Message.user("b")))));
     assertThrows(
         SessionConflictException.class,
-        () -> store.append(SID, 2, List.of(added(Message.user("c")))));
+        () -> store.append(OWNER, SID, 2, List.of(added(Message.user("c")))));
 
     assertEquals(
         "session chat-1 was written by another writer: the append expected last sequence number"
             + " 0, the store holds 1",
         behind.getMessage());
-    assertEquals(new StoredSession(SID, 1, List.of(Message.user("a"))), store.load(SID));
+    assertEquals(new StoredSession(SID, 1, List.of(Message.user("a"))), store.load(OWNER, SID));
   }
 
   @Test
   void loadFoldsAcrossTheLastHistoryReplaced() {
     var store = store();
     store.append(
+        OWNER,
         SID,
         0,
         List.of(
             added(Message.user("a")),
             added(Message.assistant("b")),
             replaced(Message.user("summary"))));
-    store.append(SID, 3, List.of(added(Message.user("c"))));
+    store.append(OWNER, SID, 3, List.of(added(Message.user("c"))));
 
     assertEquals(
         new StoredSession(SID, 4, List.of(Message.user("summary"), Message.user("c"))),
-        store.load(SID));
+        store.load(OWNER, SID));
   }
 
   @Test
   void aRichHistoryRoundTripsExactly() {
     var store = store();
     var history = richHistory();
-    store.append(SID, 0, history.stream().map(SessionStoreContract::added).toList());
-    store.append(SID, history.size(), List.of(replaced(history.toArray(Message[]::new))));
+    store.append(OWNER, SID, 0, history.stream().map(SessionStoreContract::added).toList());
+    store.append(OWNER, SID, history.size(), List.of(replaced(history.toArray(Message[]::new))));
 
-    assertEquals(new StoredSession(SID, history.size() + 1, history), store.load(SID));
+    assertEquals(new StoredSession(SID, history.size() + 1, history), store.load(OWNER, SID));
   }
 
   @Test
@@ -192,38 +197,73 @@ public abstract class SessionStoreContract {
             .withContent("fix the fields")
             .withMetadata(MessageOrigin.SCHEMA_CORRECTION.metadata())
             .build();
-    store.append(SID, 0, List.of(added(Message.user("a")), added(correction), ended));
+    store.append(OWNER, SID, 0, List.of(added(Message.user("a")), added(correction), ended));
 
-    var loaded = store.load(SID);
-    store.append(SID, 3, List.of(added(Message.user("b"))));
+    var loaded = store.load(OWNER, SID);
+    store.append(OWNER, SID, 3, List.of(added(Message.user("b"))));
 
     assertEquals(
         new StoredSession(SID, 3, List.of(Message.user("a"), correction), Optional.of(ended)),
         loaded);
     assertEquals(
         Optional.of(MessageOrigin.SCHEMA_CORRECTION), MessageOrigin.of(loaded.history().get(1)));
-    assertEquals(Optional.empty(), store.load(SID).lastRunEnded());
+    assertEquals(Optional.empty(), store.load(OWNER, SID).lastRunEnded());
   }
 
   @Test
   void aRunEndedAfterTheLastHistoryReplacedIsRead() {
     var store = store();
     var ended = new SessionEntry.RunEnded("run-2", AT, "Cancelled", Optional.empty());
-    store.append(SID, 0, List.of(added(Message.user("a"))));
-    store.append(SID, 1, List.of(replaced(Message.user("summary")), ended));
+    store.append(OWNER, SID, 0, List.of(added(Message.user("a"))));
+    store.append(OWNER, SID, 1, List.of(replaced(Message.user("summary")), ended));
 
     assertEquals(
         new StoredSession(SID, 3, List.of(Message.user("summary")), Optional.of(ended)),
-        store.load(SID));
+        store.load(OWNER, SID));
   }
 
   @Test
   void sessionsAreKeptApart() {
     var store = store();
-    store.append(SID, 0, List.of(added(Message.user("a"))));
-    store.append("chat-2", 0, List.of(added(Message.user("b"))));
+    store.append(OWNER, SID, 0, List.of(added(Message.user("a"))));
+    store.append(OWNER, "chat-2", 0, List.of(added(Message.user("b"))));
 
-    assertEquals(List.of(Message.user("b")), store.load("chat-2").history());
+    assertEquals(List.of(Message.user("b")), store.load(OWNER, "chat-2").history());
+  }
+
+  @Test
+  void principalsSharingASessionIdAreStrictlyIsolated() {
+    var store = store();
+    var sameTenantOtherUser = new Principal("acme", "bob");
+    var otherTenantSameUser = new Principal("globex", "alice");
+
+    store.append(OWNER, SID, 0, List.of(added(Message.user("alice-acme"))));
+    store.append(
+        sameTenantOtherUser,
+        SID,
+        0,
+        List.of(added(Message.user("bob-acme-1")), added(Message.user("bob-acme-2"))));
+    store.append(otherTenantSameUser, SID, 0, List.of(added(Message.user("alice-globex"))));
+
+    assertEquals(
+        new StoredSession(SID, 1, List.of(Message.user("alice-acme"))), store.load(OWNER, SID));
+    assertEquals(
+        new StoredSession(SID, 2, List.of(Message.user("bob-acme-1"), Message.user("bob-acme-2"))),
+        store.load(sameTenantOtherUser, SID));
+    assertEquals(
+        new StoredSession(SID, 1, List.of(Message.user("alice-globex"))),
+        store.load(otherTenantSameUser, SID));
+    assertEquals(
+        new StoredSession(SID, 0, List.of()), store.load(new Principal("initech", "carol"), SID));
+  }
+
+  @Test
+  void aNullOwnerIsRejected() {
+    var store = store();
+    assertThrows(NullPointerException.class, () -> store.load(null, SID));
+    assertThrows(
+        NullPointerException.class,
+        () -> store.append(null, SID, 0, List.of(added(Message.user("a")))));
   }
 
   @Test
@@ -238,7 +278,7 @@ public abstract class SessionStoreContract {
               () -> {
                 try {
                   start.await();
-                  store.append(SID, 0, List.of(added(Message.user(text))));
+                  store.append(OWNER, SID, 0, List.of(added(Message.user(text))));
                   append.complete(null);
                 } catch (InterruptedException | RuntimeException e) {
                   append.completeExceptionally(e);
@@ -257,21 +297,51 @@ public abstract class SessionStoreContract {
 
     assertEquals(
         List.of("SessionConflictException", "appended"), outcomes.stream().sorted().toList());
-    assertEquals(1, store.load(SID).lastSeq());
+    assertEquals(1, store.load(OWNER, SID).lastSeq());
+  }
+
+  @Test
+  void concurrentAppendsFromDistinctPrincipalsSharingASessionIdBothSucceed() {
+    var store = store();
+    var other = new Principal("acme", "bob");
+    var start = new CountDownLatch(1);
+    var appends = new ArrayList<CompletableFuture<Void>>();
+    for (var owner : List.of(OWNER, other)) {
+      var append = new CompletableFuture<Void>();
+      Thread.ofVirtual()
+          .start(
+              () -> {
+                try {
+                  start.await();
+                  store.append(owner, SID, 0, List.of(added(Message.user(owner.subject()))));
+                  append.complete(null);
+                } catch (InterruptedException | RuntimeException e) {
+                  append.completeExceptionally(e);
+                }
+              });
+      appends.add(append);
+    }
+    start.countDown();
+
+    for (var append : appends) {
+      Await.value("a concurrent append for distinct principal", append);
+    }
+    assertEquals(List.of(Message.user("alice")), store.load(OWNER, SID).history());
+    assertEquals(List.of(Message.user("bob")), store.load(other, SID).history());
   }
 
   @Test
   void anEmptyBatchIsRejected() {
-    assertThrows(IllegalArgumentException.class, () -> store().append(SID, 0, List.of()));
+    assertThrows(IllegalArgumentException.class, () -> store().append(OWNER, SID, 0, List.of()));
   }
 
   @Test
   void anIdOutsideTheRuleIsRejected() {
     var store = store();
-    assertThrows(IllegalArgumentException.class, () -> store.load("../escape"));
+    assertThrows(IllegalArgumentException.class, () -> store.load(OWNER, "../escape"));
     assertThrows(
         IllegalArgumentException.class,
-        () -> store.append("../escape", 0, List.of(added(Message.user("a")))));
+        () -> store.append(OWNER, "../escape", 0, List.of(added(Message.user("a")))));
   }
 
   /**
@@ -297,7 +367,7 @@ public abstract class SessionStoreContract {
     try (var session = AgentSession.open(stored(model, new StopsAfter(store, writes)))) {
       Await.value("the stopped run", session.send("start"));
     }
-    assertEquals(writes == 3, store.load(SID).lastRunEnded().isPresent());
+    assertEquals(writes == 3, store.load(OWNER, SID).lastRunEnded().isPresent());
 
     var next = ScriptedModel.newBuilder().withTextTurn("resumed").build();
     try (var session = AgentSession.open(stored(next, store))) {
@@ -329,6 +399,7 @@ public abstract class SessionStoreContract {
     return SessionOptions.newBuilder()
         .withModel(model)
         .withSessionId(SID)
+        .withPrincipal(OWNER)
         .withStore(store)
         .withTool(ToolBinding.newBuilder(echo).withCategory(ToolCategory.READ).build())
         .build();
@@ -342,16 +413,17 @@ public abstract class SessionStoreContract {
     }
 
     @Override
-    public StoredSession load(String sessionId) {
-      return store.load(sessionId);
+    public StoredSession load(Principal owner, String sessionId) {
+      return store.load(owner, sessionId);
     }
 
     @Override
-    public void append(String sessionId, long expectedLastSeq, List<SessionEntry> entries) {
+    public void append(
+        Principal owner, String sessionId, long expectedLastSeq, List<SessionEntry> entries) {
       if (left.getAndDecrement() <= 0) {
         throw new SessionStoreException("stopped", null);
       }
-      store.append(sessionId, expectedLastSeq, entries);
+      store.append(owner, sessionId, expectedLastSeq, entries);
     }
   }
 }

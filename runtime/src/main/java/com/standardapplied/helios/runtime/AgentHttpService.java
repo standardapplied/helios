@@ -4,6 +4,7 @@
  */
 package com.standardapplied.helios.runtime;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.runtime.AuthenticationGate.Caller;
 import com.standardapplied.helios.session.AgentSession;
 import com.standardapplied.helios.session.QueryEvent;
@@ -122,10 +123,11 @@ import java.util.logging.Logger;
  * <p>The {@code optionsFactory} is the seam through which deployments choose how a new session is
  * configured: it is given a {@link SessionRequest} of the generated session id and the {@link
  * Principal} that will own the session, so it can pick a workspace, model, budget or tool set per
- * tenant or subject, and produces a fully-populated {@link SessionOptions} for exactly that id;
- * options for any other id are refused, so a factory can never attach a request to another session.
- * A {@code 500} body carries a fixed message, never an exception's; a {@code 409} tells the owner
- * why its own session, closed after it was looked up, refused a message or answer.
+ * tenant or subject, and produces a fully-populated {@link SessionOptions} for exactly that id and
+ * owner; options for any other id or owner are refused, so a factory can never attach a request to
+ * another session or principal. A {@code 500} body carries a fixed message, never an exception's; a
+ * {@code 409} tells the owner why its own session, closed after it was looked up, refused a message
+ * or answer.
  *
  * <h2>Thread-safety</h2>
  *
@@ -153,7 +155,8 @@ public final class AgentHttpService implements HttpService {
    *
    * @param registry registry of live sessions; non-null
    * @param optionsFactory function that maps a {@link SessionRequest}, the generated session id and
-   *     the creating principal, to a fully-configured {@link SessionOptions} for that id; non-null
+   *     the creating principal, to a fully-configured {@link SessionOptions} for that id and owner;
+   *     non-null
    * @param authenticator verifies every request's identity; non-null, with a valid {@link
    *     Authenticator#challenge()}
    * @param eventsPathPrefix prefix used to build the {@code eventsUrl} returned by {@code POST

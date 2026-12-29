@@ -4,6 +4,7 @@ package com.standardapplied.helios.runtime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.test.Await;
 import com.standardapplied.helios.session.QueryEvent;
 import com.standardapplied.helios.session.SessionOptions;
@@ -38,7 +39,7 @@ final class SessionEventStreamDisconnectTest {
   private final RuntimeServer server =
       RuntimeServer.builder()
           .withRegistry(registry)
-          .withOptionsFactory(request -> options(request.sessionId()))
+          .withOptionsFactory(request -> options(request.sessionId(), request.owner()))
           .withRequestLimits(new RequestLimits(256 * 1024, 1))
           .withAuthenticator(
               TrustedProxyAuthenticator.newBuilder()
@@ -55,7 +56,7 @@ final class SessionEventStreamDisconnectTest {
   @ValueSource(booleans = {false, true})
   void aDisconnectedStreamFreesItsAdmissionAtItsNextEventWithoutALogRecord(boolean reset)
       throws IOException {
-    var session = (StubSession) registry.create(options("sess-held"), ALICE);
+    var session = (StubSession) registry.create(options("sess-held", ALICE), ALICE);
     var stream = admittedStream(session.sessionId());
     if (reset) {
       stream.reset();
@@ -119,10 +120,11 @@ final class SessionEventStreamDisconnectTest {
         + "\r\n";
   }
 
-  private static SessionOptions options(String sessionId) {
+  private static SessionOptions options(String sessionId, Principal owner) {
     return SessionOptions.newBuilder()
         .withModel(ScriptedModel.newBuilder().withTextTurn("x").build())
         .withSessionId(sessionId)
+        .withPrincipal(owner)
         .build();
   }
 }

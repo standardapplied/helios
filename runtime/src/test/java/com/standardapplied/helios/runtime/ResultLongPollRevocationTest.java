@@ -5,6 +5,7 @@ package com.standardapplied.helios.runtime;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.runtime.AuthenticationGate.Caller;
 import com.standardapplied.helios.runtime.ServerStubs.RecordingResponse;
 import com.standardapplied.helios.session.ResultMessage;

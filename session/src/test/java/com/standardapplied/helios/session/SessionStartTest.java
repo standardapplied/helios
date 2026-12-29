@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.common.SecretRegistry;
 import com.standardapplied.helios.core.model.CancellationToken;
 import com.standardapplied.helios.core.test.Await;
@@ -256,7 +257,8 @@ final class SessionStartTest {
     var start =
         new SessionStart(
             new SessionState(SID, token, Clock.systemUTC()),
-            new SessionContext(SID, token, Clock.systemUTC(), new SecretRegistry()),
+            new SessionContext(
+                SID, Principal.local(), token, Clock.systemUTC(), new SecretRegistry()),
             provider,
             () -> {
               try {
@@ -491,7 +493,8 @@ final class SessionStartTest {
   /** A lifecycle of a session of {@code provider}, before its start. */
   private static SessionLifecycle lifecycle(RecordingProvider provider, SessionLimits limits) {
     var token = new CancellationToken();
-    var context = new SessionContext(SID, token, Clock.systemUTC(), new SecretRegistry());
+    var context =
+        new SessionContext(SID, Principal.local(), token, Clock.systemUTC(), new SecretRegistry());
     return new SessionLifecycle(
         new SessionState(SID, token, Clock.systemUTC()),
         context,
@@ -504,7 +507,8 @@ final class SessionStartTest {
   private static SessionWiring wiring(SessionLifecycle lifecycle, RecordingProvider provider) {
     var options = withProvider(provider).build();
     var token = new CancellationToken();
-    var context = new SessionContext(SID, token, Clock.systemUTC(), new SecretRegistry());
+    var context =
+        new SessionContext(SID, Principal.local(), token, Clock.systemUTC(), new SecretRegistry());
     var state = new SessionState(SID, token, Clock.systemUTC());
     return new SessionWiring(
         options,

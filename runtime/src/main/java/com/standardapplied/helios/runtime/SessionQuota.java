@@ -2,6 +2,7 @@
 
 package com.standardapplied.helios.runtime;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.runtime.SessionCapacityException.Scope;
 import java.util.HashMap;
 import java.util.Map;

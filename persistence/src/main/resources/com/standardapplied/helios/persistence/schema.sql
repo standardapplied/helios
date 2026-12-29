@@ -94,14 +94,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_helios_annotations_subject_facet_label_aut
     WHERE author_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS helios_session_entries (
+    tenant      VARCHAR(256)  NOT NULL,
+    subject     VARCHAR(256)  NOT NULL,
     session_id  VARCHAR(128)  NOT NULL,
     seq         BIGINT        NOT NULL,
     type        VARCHAR(16)   NOT NULL,
     run_id      VARCHAR(64)   NOT NULL,
     entry       TEXT          NOT NULL,
     created_at  TIMESTAMPTZ   NOT NULL,
-    PRIMARY KEY (session_id, seq)
+    PRIMARY KEY (tenant, subject, session_id, seq)
 );
 
 CREATE INDEX IF NOT EXISTS idx_helios_session_entries_replaced
-    ON helios_session_entries (session_id, seq) WHERE type = 'replaced';
+    ON helios_session_entries (tenant, subject, session_id, seq) WHERE type = 'replaced';

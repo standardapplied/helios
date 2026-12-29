@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.model.BlockingModel;
 import com.standardapplied.helios.core.model.Message;
 import com.standardapplied.helios.core.model.Model;
@@ -50,7 +51,15 @@ final class SessionRegistryTest {
   }
 
   private static SessionOptions optionsFor(String sessionId) {
-    return SessionOptions.newBuilder().withModel(stubModel()).withSessionId(sessionId).build();
+    return optionsFor(sessionId, OWNER);
+  }
+
+  private static SessionOptions optionsFor(String sessionId, Principal owner) {
+    return SessionOptions.newBuilder()
+        .withModel(stubModel())
+        .withSessionId(sessionId)
+        .withPrincipal(owner)
+        .build();
   }
 
   @Test
@@ -195,12 +204,49 @@ final class SessionRegistryTest {
   }
 
   @Test
+  void createRejectsMismatchedPrincipalWithoutEvictingAnIdleSession() {
+    var closes = new AtomicInteger();
+    var registry =
+        SessionRegistry.newBuilder()
+            .withMaxSessions(1)
+            .withFactory(opts -> stub(opts, closes))
+            .build();
+    var existing = registry.create(optionsFor("s1", OWNER), OWNER);
+
+    var ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> registry.create(optionsFor("s2", SAME_TENANT), OWNER));
+    assertTrue(ex.getMessage().contains("does not match owner"));
+    assertEquals(0, closes.get());
+    assertEquals(1, registry.size());
+    assertSame(existing, registry.find("s1", OWNER).orElseThrow());
+    registry.closeAll();
+  }
+
+  @Test
+  void reservationRegisterRejectsMismatchedPrincipalAndReleasesCapacity() {
+    var registry = SessionRegistry.newBuilder().withMaxSessions(1).build();
+    try (var reservation = registry.reserve(OWNER)) {
+      var ex =
+          assertThrows(
+              IllegalArgumentException.class,
+              () -> reservation.register(optionsFor("s1", SAME_TENANT)));
+      assertTrue(ex.getMessage().contains("does not match owner"));
+    }
+    assertEquals(0, registry.size());
+    registry.create(optionsFor("s1", OWNER), OWNER);
+    registry.closeAll();
+  }
+
+  @Test
   void aDuplicateIdFromAnotherPrincipalLeavesTheOwnerInPlace() {
     var registry = SessionRegistry.inMemory();
     var original = registry.create(optionsFor("s1"), OWNER);
 
     assertThrows(
-        IllegalStateException.class, () -> registry.create(optionsFor("s1"), OTHER_TENANT));
+        IllegalStateException.class,
+        () -> registry.create(optionsFor("s1", OTHER_TENANT), OTHER_TENANT));
 
     assertSame(original, registry.find("s1", OWNER).orElseThrow());
     assertTrue(registry.find("s1", OTHER_TENANT).isEmpty());
@@ -210,9 +256,9 @@ final class SessionRegistryTest {
   @Test
   void closeAllUnregistersAllSessions() {
     var registry = SessionRegistry.inMemory();
-    registry.create(optionsFor("s1"), OWNER);
-    registry.create(optionsFor("s2"), SAME_TENANT);
-    registry.create(optionsFor("s3"), OTHER_TENANT);
+    registry.create(optionsFor("s1", OWNER), OWNER);
+    registry.create(optionsFor("s2", SAME_TENANT), SAME_TENANT);
+    registry.create(optionsFor("s3", OTHER_TENANT), OTHER_TENANT);
     assertEquals(3, registry.size());
     registry.closeAll();
     assertEquals(0, registry.size());

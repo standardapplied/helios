@@ -5,6 +5,7 @@ package com.standardapplied.helios.session;
 import com.standardapplied.helios.core.cloak.Cloak;
 import com.standardapplied.helios.core.common.CostEstimate;
 import com.standardapplied.helios.core.common.Ids;
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.common.Strings;
 import com.standardapplied.helios.core.model.CancellationToken;
 import com.standardapplied.helios.core.model.ToolCall;
@@ -71,13 +72,16 @@ final class AgentTool {
   private final Map<String, Subagent> subagents = new LinkedHashMap<>();
   private final SessionLimits limits;
   private final Optional<Cloak> cloak;
+  private final Principal principal;
 
   /**
-   * The tool over {@code subagents}, under the parent session's {@code limits} and, for a subagent
-   * that sets none, its {@code cloak}.
+   * The tool over {@code subagents}, under the parent session's {@code limits}, {@code principal},
+   * and, for a subagent that sets none, its {@code cloak}.
    */
-  AgentTool(List<Subagent> subagents, SessionLimits limits, Optional<Cloak> cloak) {
+  AgentTool(
+      List<Subagent> subagents, SessionLimits limits, Optional<Cloak> cloak, Principal principal) {
     this.cloak = cloak;
+    this.principal = principal;
     subagents.forEach(subagent -> this.subagents.put(subagent.name(), subagent));
     this.limits = limits;
   }
@@ -217,7 +221,10 @@ final class AgentTool {
   private Optional<SessionOptions> childOptions(Subagent subagent, CostEstimate spent) {
     var own = subagent.options();
     var builder =
-        own.toBuilder().withSessionId("sess-" + Ids.newId()).withAgentName(subagent.name());
+        own.toBuilder()
+            .withSessionId("sess-" + Ids.newId())
+            .withPrincipal(principal)
+            .withAgentName(subagent.name());
     if (own.cloak().isEmpty()) {
       cloak.ifPresent(builder::withCloak);
     }

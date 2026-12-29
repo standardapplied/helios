@@ -2,6 +2,7 @@
 
 package com.standardapplied.helios.runtime;
 
+import com.standardapplied.helios.core.common.Principal;
 import java.util.Objects;
 
 /**
@@ -9,7 +10,9 @@ import java.util.Objects;
  * generated and the verified {@link Principal} that will own the session, so a deployer can choose
  * a workspace, model, budget or tool set per tenant or subject. The factory must return options
  * whose {@link com.standardapplied.helios.session.SessionOptions#sessionId() sessionId()} equals
- * {@code sessionId}; options for any other id are refused and no session is created.
+ * {@code sessionId} and whose {@link com.standardapplied.helios.session.SessionOptions#principal()
+ * principal()} equals {@code owner}; options for any other id or owner are refused and no session
+ * is created.
  *
  * @param sessionId the id of the session being created
  * @param owner the principal creating, and then owning, the session

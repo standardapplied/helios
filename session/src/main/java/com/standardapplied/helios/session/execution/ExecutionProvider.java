@@ -29,8 +29,8 @@ import java.util.concurrent.Future;
  * The agent loop calls {@link #onSessionStart} once per session, before the loop's first iteration,
  * and {@link #onSessionEnd} once per session, after the loop terminates (success, cancel, error —
  * every path). Providers that pool per-session state (a warm Incus instance per session, a
- * remote-API connection per session) use {@link SessionContext#sessionId()} as the routing key and
- * tear down on session end.
+ * remote-API connection per session) use ({@link SessionContext#principal()}, {@link
+ * SessionContext#sessionId()}) as the routing key and tear down on session end.
  *
  * <p>{@link #onSessionStart} returns a {@link SessionStartOutcome}: {@link
  * SessionStartOutcome#accept()} for the common case, {@link SessionStartOutcome#refuse(String)
@@ -69,8 +69,8 @@ public interface ExecutionProvider {
 
   /**
    * Called once per session, before the agent loop starts. The provider may use this to allocate
-   * per-session resources (a container, an Incus instance, a connection), keyed by {@link
-   * SessionContext#sessionId()}.
+   * per-session resources (a container, an Incus instance, a connection), keyed by ({@link
+   * SessionContext#principal()}, {@link SessionContext#sessionId()}).
    *
    * <p>Defaults to {@link SessionStartOutcome#accept()} — stateless providers (a local subprocess
    * fork) need no per-session bookkeeping.
@@ -109,8 +109,8 @@ public interface ExecutionProvider {
    * tool reports it as a tool failure.
    *
    * @param session the session this call belongs to; the same {@link SessionContext} previously
-   *     passed to {@link #onSessionStart}. Providers route per-session state by {@link
-   *     SessionContext#sessionId()}. Non-null
+   *     passed to {@link #onSessionStart}. Providers route per-session state by ({@link
+   *     SessionContext#principal()}, {@link SessionContext#sessionId()}). Non-null
    * @param request the request to execute; non-null
    * @param cancellation cooperative cancellation token for this individual call. Distinct from
    *     {@link SessionContext#cancellation()} — the per-call token fires when this single

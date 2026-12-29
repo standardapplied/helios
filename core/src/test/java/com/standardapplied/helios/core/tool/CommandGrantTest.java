@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.common.SecretRegistry;
 import com.standardapplied.helios.core.model.CancellationToken;
 import com.standardapplied.helios.core.test.Await;
@@ -85,7 +86,12 @@ class CommandGrantTest {
    */
   private static ToolContext callIn(SecretRegistry secrets, CancellationToken cancellation) {
     return new ToolContext(
-        new SessionContext("grant-session", new CancellationToken(), Clock.systemUTC(), secrets),
+        new SessionContext(
+            "grant-session",
+            Principal.local(),
+            new CancellationToken(),
+            Clock.systemUTC(),
+            secrets),
         cancellation,
         NEVER_REACHED,
         key -> false);

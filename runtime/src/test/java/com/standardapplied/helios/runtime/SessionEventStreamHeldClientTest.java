@@ -5,6 +5,7 @@ package com.standardapplied.helios.runtime;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.model.CloseableIterator;
 import com.standardapplied.helios.core.model.FinishReason;
 import com.standardapplied.helios.core.model.ModelChunk;
@@ -177,6 +178,7 @@ final class SessionEventStreamHeldClientTest {
     return SessionOptions.newBuilder()
         .withModel(ScriptedModel.newBuilder().withStreamTurn(stream).build())
         .withSessionId(SESSION_ID)
+        .withPrincipal(ALICE)
         .build();
   }
 }

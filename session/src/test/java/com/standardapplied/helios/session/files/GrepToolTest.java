@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.common.SecretRegistry;
 import com.standardapplied.helios.core.model.CancellationToken;
 import com.standardapplied.helios.core.test.Await;
@@ -392,7 +393,12 @@ final class GrepToolTest {
         tmp.resolve("long.txt"), kept + secret + "x".repeat(10_000) + "\n", StandardCharsets.UTF_8);
     var ctx =
         new ToolContext(
-            new SessionContext("grep-cut", new CancellationToken(), Clock.systemUTC(), registry),
+            new SessionContext(
+                "grep-cut",
+                Principal.local(),
+                new CancellationToken(),
+                Clock.systemUTC(),
+                registry),
             new CancellationToken(),
             Duration.ofMinutes(1),
             key -> false);
@@ -413,7 +419,12 @@ final class GrepToolTest {
         tmp.resolve("long.txt"), kept + secret + "x".repeat(10_000) + "\n", StandardCharsets.UTF_8);
     var ctx =
         new ToolContext(
-            new SessionContext("grep-late", new CancellationToken(), Clock.systemUTC(), registry),
+            new SessionContext(
+                "grep-late",
+                Principal.local(),
+                new CancellationToken(),
+                Clock.systemUTC(),
+                registry),
             new CancellationToken(),
             Duration.ofMinutes(1),
             key -> {

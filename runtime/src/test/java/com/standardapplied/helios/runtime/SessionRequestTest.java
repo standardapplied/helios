@@ -5,6 +5,7 @@ package com.standardapplied.helios.runtime;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.model.Message;
 import com.standardapplied.helios.core.test.Await;
 import com.standardapplied.helios.session.SessionOptions;
@@ -85,6 +86,7 @@ final class SessionRequestTest {
     return SessionOptions.newBuilder()
         .withModel(model)
         .withSessionId(request.sessionId())
+        .withPrincipal(request.owner())
         .withSystemPrompt("You serve " + request.owner().tenant())
         .build();
   }

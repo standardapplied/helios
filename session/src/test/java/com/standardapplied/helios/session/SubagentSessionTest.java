@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.standardapplied.helios.core.common.CostCalculator;
 import com.standardapplied.helios.core.common.CostCalculator.Pricing;
 import com.standardapplied.helios.core.common.CostEstimate;
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.common.SecretRegistry;
 import com.standardapplied.helios.core.model.Message;
 import com.standardapplied.helios.core.model.ModelChunk;
@@ -22,6 +23,7 @@ import com.standardapplied.helios.core.model.TransientStreamException;
 import com.standardapplied.helios.core.schema.OutputSchema;
 import com.standardapplied.helios.core.test.Await;
 import com.standardapplied.helios.core.test.Uninterruptible;
+import com.standardapplied.helios.core.tool.Tool;
 import com.standardapplied.helios.core.tool.ToolResult;
 import com.standardapplied.helios.session.execution.SessionStartOutcome;
 import com.standardapplied.helios.session.hooks.HookContext;
@@ -195,7 +197,7 @@ final class SubagentSessionTest {
     var childId = childSpan("gen_ai.conversation.id");
     assertTrue(childId.startsWith("sess-"), childId);
     assertNotEquals(SID, childId);
-    var stored = store.load(childId);
+    var stored = store.load(Principal.local(), childId);
     assertEquals("Success", stored.lastRunEnded().orElseThrow().terminal());
     assertEquals(
         "find a match for bob", stored.history().getFirst().content(), "the child's own history");
@@ -879,7 +881,8 @@ final class SubagentSessionTest {
                     new Subagent("matching", "finds a match", options),
                     new Subagent("scoring", "scores a match", options)),
                 SessionLimits.defaults(),
-                Optional.empty())
+                Optional.empty(),
+                Principal.local())
             .binding();
 
     assertEquals(ToolCategory.EXECUTION, binding.category());
@@ -913,5 +916,49 @@ final class SubagentSessionTest {
     assertEquals(
         new ToolPermissionKey(AgentTool.NAME, "scoring"),
         binding.canonicalize(agent("scoring", "p")).key());
+  }
+
+  @Test
+  void aChildAlwaysInheritsTheParentsPrincipalInToolsHooksAndStore() {
+    var parentOwner = new Principal("acme", "alice");
+    var childStore = new InMemorySessionStore();
+    var seenPrincipal = new AtomicReference<Principal>();
+    var seenHookPrincipal = new AtomicReference<Principal>();
+    var spy =
+        Tool.newBuilder()
+            .withName("whoami")
+            .withDescription("reports session principal")
+            .withExecutor(
+                (args, ctx) -> {
+                  seenPrincipal.set(ctx.sessionContext().principal());
+                  return ToolResult.success(ctx.sessionContext().principal().toString());
+                })
+            .build();
+    var childModel =
+        childModel()
+            .withToolCallsTurn(new ToolCall("c-who", "whoami", Map.of()))
+            .withTextTurn("done")
+            .build();
+    var parentModel = callingMatching(Usage.of(1, 1));
+    var childBuilder =
+        child(childModel)
+            .withPrincipal(new Principal("other", "escalated"))
+            .withStore(childStore)
+            .withHook(
+                (PreToolUseHook)
+                    (call, ctx) -> {
+                      seenHookPrincipal.set(ctx.principal());
+                      return HookOutcome.cont();
+                    })
+            .withTool(ToolBinding.newBuilder(spy).withCategory(ToolCategory.READ).build());
+
+    run(parent(parentModel, childBuilder).withPrincipal(parentOwner).build());
+
+    assertEquals(parentOwner, seenPrincipal.get());
+    assertEquals(parentOwner, seenHookPrincipal.get());
+    var childId = childSpan("gen_ai.conversation.id");
+    assertEquals(
+        "Success", childStore.load(parentOwner, childId).lastRunEnded().orElseThrow().terminal());
+    assertEquals(0, childStore.load(new Principal("other", "escalated"), childId).lastSeq());
   }
 }

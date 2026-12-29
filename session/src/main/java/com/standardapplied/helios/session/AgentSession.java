@@ -4,6 +4,7 @@
  */
 package com.standardapplied.helios.session;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.common.Strings;
 import com.standardapplied.helios.core.schema.OutputSchema;
 import com.standardapplied.helios.session.ask.AskUserQuestionRequest;
@@ -51,12 +52,12 @@ public interface AgentSession extends AutoCloseable {
 
   /**
    * Open a session from the given options. With a store ({@code SessionOptions.Builder#withStore}),
-   * this is get-or-create: the conversation stored under the session id is loaded after the
-   * options' system prompt, before anything else starts, or the conversation starts empty when the
-   * store has none. For a session with an execution provider ({@code
-   * SessionOptions.Builder#withExecutionProvider}), its {@code onSessionStart} runs before this
-   * returns, within {@link SessionLimits#startTimeout()}. The session has no run until the first
-   * {@link #send}.
+   * this is get-or-create: the conversation stored under ({@link SessionOptions#principal()},
+   * {@link SessionOptions#sessionId()}) is loaded after the options' system prompt, before anything
+   * else starts, or the conversation starts empty when the store has none. For a session with an
+   * execution provider ({@code SessionOptions.Builder#withExecutionProvider}), its {@code
+   * onSessionStart} runs before this returns, within {@link SessionLimits#startTimeout()}. The
+   * session has no run until the first {@link #send}.
    *
    * @param options the composition record; non-null
    * @return an open session with no run
@@ -149,6 +150,13 @@ public interface AgentSession extends AutoCloseable {
    * @return non-blank id
    */
   String sessionId();
+
+  /**
+   * The verified identity ({@code tenant} and {@code subject}) owning this session.
+   *
+   * @return non-null owner principal
+   */
+  Principal principal();
 
   /**
    * The turn index of the run in progress. Reads the live state; subject to change between calls.

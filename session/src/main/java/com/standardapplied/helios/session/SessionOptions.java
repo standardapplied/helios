@@ -7,6 +7,7 @@ package com.standardapplied.helios.session;
 import com.standardapplied.helios.core.cloak.Cloak;
 import com.standardapplied.helios.core.common.CostCalculator;
 import com.standardapplied.helios.core.common.Ids;
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.common.SecretRegistry;
 import com.standardapplied.helios.core.common.Strings;
 import com.standardapplied.helios.core.common.Validate;
@@ -44,6 +45,8 @@ import java.util.Optional;
  * @param sessionId stable session id, one to 128 characters of {@code [A-Za-z0-9._:-]} not starting
  *     with {@code .} ({@link SessionStore#requireValidId}); {@code "sess-"} and a fresh id if not
  *     set on the builder
+ * @param principal verified owner identity ({@code tenant} and {@code subject}) scoping durable
+ *     storage, tool context and subagents; non-null, defaults to {@link Principal#local()}
  * @param limits per-session ceilings; non-null
  * @param maxQueuedUserMessages how many user messages {@link AgentSession#send} may queue before
  *     the loop consumes them; a send beyond it throws {@link SteeringQueueFullException}; positive,
@@ -137,6 +140,7 @@ import java.util.Optional;
 public record SessionOptions(
     Model model,
     String sessionId,
+    Principal principal,
     SessionLimits limits,
     int maxQueuedUserMessages,
     InstantSource clock,
@@ -180,6 +184,7 @@ public record SessionOptions(
   public SessionOptions {
     Objects.requireNonNull(model, "model must not be null");
     SessionStore.requireValidId(sessionId);
+    Objects.requireNonNull(principal, "principal must not be null");
     Objects.requireNonNull(limits, "limits must not be null");
     requirePositiveQueue(maxQueuedUserMessages);
     Objects.requireNonNull(clock, "clock must not be null");
@@ -334,6 +339,7 @@ public record SessionOptions(
     return builder
         .withModel(model)
         .withSessionId(sessionId)
+        .withPrincipal(principal)
         .withLimits(limits)
         .withMaxQueuedUserMessages(maxQueuedUserMessages)
         .withClock(clock)
@@ -410,6 +416,21 @@ public record SessionOptions(
      */
     public Builder withSessionId(String sessionId) {
       this.sessionId = SessionStore.requireValidId(sessionId);
+      return this;
+    }
+
+    /**
+     * Set the verified owner identity ({@code tenant} and {@code subject}) for this session. Scopes
+     * durable storage in {@link SessionStore}, flows into {@link
+     * com.standardapplied.helios.core.tool.SessionContext#principal()}, and is inherited by
+     * subagents. Defaults to {@link Principal#local()}.
+     *
+     * @param principal non-null owner identity
+     * @return this builder
+     * @throws NullPointerException if {@code principal} is null
+     */
+    public Builder withPrincipal(Principal principal) {
+      wiring.principal = Objects.requireNonNull(principal, "principal must not be null");
       return this;
     }
 
@@ -747,9 +768,10 @@ public record SessionOptions(
 
     /**
      * Store the session in {@code store}: {@link AgentSession#open} loads the conversation stored
-     * under the session id, or starts it when there is none, and every turn appends what it added.
-     * One writer per session id at a time is the caller's job; a second writer's append fails its
-     * run with {@code ErrorDuringExecution} of kind {@code SessionConflict} and closes its session.
+     * under ({@code principal}, {@code sessionId}), or starts it when there is none, and every turn
+     * appends what it added. One writer per ({@code principal}, {@code sessionId}) at a time is the
+     * caller's job; a second writer's append fails its run with {@code ErrorDuringExecution} of
+     * kind {@code SessionConflict} and closes its session.
      *
      * @param store non-null store
      * @return this builder
@@ -873,7 +895,9 @@ public record SessionOptions(
      *       and carries {@code helios.parent.session_id}, {@code helios.parent.run_id} and {@code
      *       helios.parent.tool_call_id}, which {@code PgSpanExporter} stores in the child's run
      *       row.
-     *   <li><b>Store</b>: a child whose options have a store is stored under its own id.
+     *   <li><b>Principal &amp; Store</b>: a child unconditionally inherits its parent's {@link
+     *       Principal}; if its options have a store, it is stored under that inherited principal
+     *       and its own fresh id.
      * </ul>
      *
      * <p>A child runs in the foreground of the call; background work, delivering its result into
@@ -992,6 +1016,7 @@ public record SessionOptions(
       return new SessionOptions(
           model,
           id,
+          wiring.principal,
           limits,
           maxQueuedUserMessages,
           clock,
@@ -1030,6 +1055,7 @@ public record SessionOptions(
      */
     private static final class Wiring {
 
+      private Principal principal = Principal.local();
       private MemoryBackend memoryBackend;
       private ExecutionProvider executionProvider;
       private boolean askUserQuestion;

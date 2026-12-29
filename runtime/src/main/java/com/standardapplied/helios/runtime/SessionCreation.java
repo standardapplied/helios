@@ -21,11 +21,11 @@ import java.util.logging.Logger;
  * SessionRegistry} before anything else, asks the options factory for the options of a freshly
  * generated session id owned by the caller ({@link SessionRequest}), and registers the session. A
  * refused reservation is answered {@code 429} or {@code 503} before the factory runs; a factory
- * that fails, or returns options for another id, is answered {@code 500}; an execution provider
- * that does not accept the session ({@link SessionUnavailableException}), {@code 503} with a fixed
- * body, its redacted reason logged; an identity that ended meanwhile, {@code 401}. On every answer
- * but {@code 201} the reservation is given back before the answer is sent, so a client that retries
- * as soon as it reads the answer finds the capacity free.
+ * that fails, or returns options for another id or owner, is answered {@code 500}; an execution
+ * provider that does not accept the session ({@link SessionUnavailableException}), {@code 503} with
+ * a fixed body, its redacted reason logged; an identity that ended meanwhile, {@code 401}. On every
+ * answer but {@code 201} the reservation is given back before the answer is sent, so a client that
+ * retries as soon as it reads the answer finds the capacity free.
  */
 final class SessionCreation {
 
@@ -98,8 +98,14 @@ final class SessionCreation {
       LOGGER.log(Level.WARNING, "optionsFactory failed for session " + sessionId, e);
       return Optional.empty();
     }
-    if (options == null || !options.sessionId().equals(sessionId)) {
-      LOGGER.warning("optionsFactory did not return options for session " + sessionId);
+    if (options == null
+        || !options.sessionId().equals(sessionId)
+        || !options.principal().equals(request.owner())) {
+      LOGGER.warning(
+          "optionsFactory did not return options for session "
+              + sessionId
+              + " and owner "
+              + request.owner());
       return Optional.empty();
     }
     return Optional.of(options);

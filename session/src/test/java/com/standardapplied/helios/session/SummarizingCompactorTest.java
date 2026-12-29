@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.model.BlockingModel;
 import com.standardapplied.helios.core.model.CancellationToken;
 import com.standardapplied.helios.core.model.FileReference;
@@ -82,7 +83,7 @@ final class SummarizingCompactorTest {
 
   /** The context the session hands its compactor at {@code state}'s current turn. */
   private static SessionHookContext contextOf(SessionState state) {
-    return SessionHookContext.of(state, summaryModel("unused"));
+    return SessionHookContext.of(state, Principal.local(), summaryModel("unused"));
   }
 
   private static SessionHookContext freshContext() {
@@ -481,6 +482,11 @@ final class SummarizingCompactorTest {
           @Override
           public String sessionId() {
             return "sess-1";
+          }
+
+          @Override
+          public Principal principal() {
+            return Principal.local();
           }
 
           @Override

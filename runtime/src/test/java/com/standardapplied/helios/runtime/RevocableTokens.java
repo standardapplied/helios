@@ -2,6 +2,7 @@
 
 package com.standardapplied.helios.runtime;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.test.Await;
 import io.helidon.http.HeaderNames;
 import io.helidon.webserver.http.ServerRequest;

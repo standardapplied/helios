@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.standardapplied.helios.core.common.CostCalculator;
 import com.standardapplied.helios.core.common.CostCalculator.Pricing;
 import com.standardapplied.helios.core.common.Paginate;
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.model.Response.Usage;
 import com.standardapplied.helios.core.model.ToolCall;
 import com.standardapplied.helios.core.test.Await;
@@ -280,8 +281,13 @@ final class PgSessionTracingTest {
       var found = store.findById(span.getAttributes().get(AttributeKey.stringKey("helios.run.id")));
       assertEquals(childId, found.sessionId());
       assertEquals(
-          "Success", sessions.load(childId).lastRunEnded().orElseThrow().terminal(), childId);
-      assertEquals(2, sessions.load(childId).history().size(), "its prompt and its answer");
+          "Success",
+          sessions.load(Principal.local(), childId).lastRunEnded().orElseThrow().terminal(),
+          childId);
+      assertEquals(
+          2,
+          sessions.load(Principal.local(), childId).history().size(),
+          "its prompt and its answer");
     }
   }
 }

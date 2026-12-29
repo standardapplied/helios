@@ -271,27 +271,36 @@ the run's result, from the future `send` returned, the `/result` long poll or th
 
 ## Storing a conversation
 
-`withStore(store)` makes a session durable: `open` loads the conversation stored under the session
-id, or starts it when there is none, and each turn appends what it added, so a handle opened days
-later, in any process, carries on. Helios ships `InMemorySessionStore`, `FileSessionStore` (one
-JSON-lines file per session) and, in `helios-persistence`, `PgSessionStore` (one Postgres row per
-entry); the system prompt is never stored and always comes from the options. A session id is 1 to
-128 characters of `[A-Za-z0-9._:-]`, not starting with `.`.
+`withStore(store)` makes a session durable: `open` loads the conversation stored under `(owner,
+sessionId)` (where `owner` is `withPrincipal(...)`, defaulting to `Principal.local()`), or starts
+it when there is none, and each turn appends what it added, so a handle opened days later, in any
+process, carries on. Every store strictly partitions by `Principal` (`tenant` and `subject`), so
+two tenants or users sharing a `sessionId` never read, overwrite, or conflict with each other's
+conversations. Helios ships `InMemorySessionStore`, `FileSessionStore` (partitioned JSON-lines
+files under `<sha256(tenant)>/<sha256(subject)>/<sessionId>.jsonl`) and, in `helios-persistence`,
+`PgSessionStore` (one Postgres row per entry, keyed by `(tenant, subject, session_id, seq)`); the
+system prompt is never stored and always comes from the options. A session id is 1 to 128
+characters of `[A-Za-z0-9._:-]`, not starting with `.`.
 
 <!-- snippet: QuickStarts#storedChat -->
 ```java
 var store = FileSessionStore.of(Path.of("conversations"));
+var owner = new Principal("acme", "member-42");
 try (var session =
     AgentSession.open(
-        options.toBuilder().withSessionId("member-42").withStore(store).build())) {
+        options.toBuilder()
+            .withPrincipal(owner)
+            .withSessionId("member-42")
+            .withStore(store)
+            .build())) {
   session.send("Where did we leave off?").join();
 }
 ```
 
-One writer per session id at a time is the caller's job: a second writer's run ends
+One writer per `(owner, sessionId)` at a time is the caller's job: a second writer's run ends
 `ErrorDuringExecution` of kind `SessionConflict`, and its session closes. A run's last turn is
 stored with a `SessionEntry.RunEnded` naming the run and its terminal, in one batch, so after a
-crash `store.load(id).lastRunEnded()` tells whether the run that wrote last ended. A `Success`
+crash `store.load(owner, id).lastRunEnded()` tells whether the run that wrote last ended. A `Success`
 run's answer is `lastRunEnded().orElseThrow().result()`, whether the model's reply, a hook's `Stop`
 text or empty. The messages the session writes itself (a rejected structured output, its
 correction, a hook's `Inject`, a partial turn and a skill put back after a compaction) carry a
@@ -315,10 +324,15 @@ message. Load the session, see that `lastRunEnded()` is empty, reopen it under t
 
 <!-- snippet: QuickStarts#restart -->
 ```java
-var ended = store.load("member-42").lastRunEnded();
+var owner = new Principal("acme", "member-42");
+var ended = store.load(owner, "member-42").lastRunEnded();
 try (var session =
     AgentSession.open(
-        options.toBuilder().withSessionId("member-42").withStore(store).build())) {
+        options.toBuilder()
+            .withPrincipal(owner)
+            .withSessionId("member-42")
+            .withStore(store)
+            .build())) {
   if (ended.isEmpty()) {
     session.send("Your last answer was cut off; pick up where you left off.").join();
   }

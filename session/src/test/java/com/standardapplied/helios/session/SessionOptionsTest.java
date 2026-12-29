@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.standardapplied.helios.core.common.CostCalculator;
 import com.standardapplied.helios.core.common.CostEstimate;
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.common.SecretRegistry;
 import com.standardapplied.helios.core.context.TokenCounter;
 import com.standardapplied.helios.core.model.BlockingModel;
@@ -905,6 +906,26 @@ final class SessionOptionsTest {
     var roundTripped = opts.toBuilder().build();
     assertSame(customMeter, roundTripped.turnMeter());
     assertSame(customSpill, roundTripped.toolOutputSpillover());
+  }
+
+  @Test
+  void principalDefaultsToLocalAndSurvivesToBuilder() {
+    var defaults = SessionOptions.newBuilder().withModel(stubModel()).build();
+    assertEquals(Principal.local(), defaults.principal());
+
+    var owner = new Principal("acme", "alice");
+    var opts = SessionOptions.newBuilder().withModel(stubModel()).withPrincipal(owner).build();
+    assertEquals(owner, opts.principal());
+    assertEquals(owner, opts.toBuilder().build().principal());
+  }
+
+  @Test
+  void principalSetterAndCanonicalConstructorRejectNull() {
+    var builder = SessionOptions.newBuilder();
+    assertEquals(
+        "principal must not be null",
+        assertThrows(NullPointerException.class, () -> builder.withPrincipal(null)).getMessage());
+    assertThrows(NullPointerException.class, () -> canonical("principal", null));
   }
 
   @Test

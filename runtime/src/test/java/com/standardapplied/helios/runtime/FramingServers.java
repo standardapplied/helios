@@ -4,6 +4,7 @@ package com.standardapplied.helios.runtime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.session.SessionOptions;
 import com.standardapplied.helios.testing.ScriptedModel;
 import io.helidon.http.Header;
@@ -110,6 +111,7 @@ final class FramingServers implements AutoCloseable {
     return SessionOptions.newBuilder()
         .withModel(ScriptedModel.newBuilder().withTextTurn("x").build())
         .withSessionId(request.sessionId())
+        .withPrincipal(request.owner())
         .build();
   }
 

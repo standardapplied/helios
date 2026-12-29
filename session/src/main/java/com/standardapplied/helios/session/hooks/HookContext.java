@@ -4,13 +4,14 @@
  */
 package com.standardapplied.helios.session.hooks;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.model.CancellationToken;
 import com.standardapplied.helios.core.model.Model;
 
 /**
  * Per-invocation context passed to every {@link Hook} call. Carries the handles a hook may need to
- * make a decision — session id, run id, the run's current turn index, the run's cancellation token,
- * and the model itself (for hooks that want to call out for judgment).
+ * make a decision — session id, owning principal, run id, the run's current turn index, the run's
+ * cancellation token, and the model itself (for hooks that want to call out for judgment).
  *
  * <h2>Thread-safety</h2>
  *
@@ -24,6 +25,13 @@ public interface HookContext {
    * @return non-blank session id
    */
   String sessionId();
+
+  /**
+   * The verified principal ({@code tenant} and {@code subject}) owning the session.
+   *
+   * @return non-null principal
+   */
+  Principal principal();
 
   /**
    * The run of the session that produced this hook invocation.

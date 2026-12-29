@@ -279,6 +279,7 @@ final class AdmissionHarness implements AutoCloseable {
                           return SessionOptions.newBuilder()
                               .withModel(ScriptedModel.newBuilder().withTextTurn("x").build())
                               .withSessionId(request.sessionId())
+                              .withPrincipal(request.owner())
                               .build();
                         })
                     .withAuthenticator(tokens))

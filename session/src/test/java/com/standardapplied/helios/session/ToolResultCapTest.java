@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.standardapplied.helios.core.common.Principal;
 import com.standardapplied.helios.core.common.SecretRegistry;
 import com.standardapplied.helios.core.model.CancellationToken;
 import com.standardapplied.helios.core.model.InlineFile;
@@ -205,7 +206,8 @@ final class ToolResultCapTest {
 
     var cut = cut(whole, LIMIT);
     assertEquals(List.of(cut), toolTexts(model.calls().get(1)));
-    assertEquals(List.of(cut), toolTexts(store.load(built.sessionId()).history()));
+    assertEquals(
+        List.of(cut), toolTexts(store.load(Principal.local(), built.sessionId()).history()));
   }
 
   @Test

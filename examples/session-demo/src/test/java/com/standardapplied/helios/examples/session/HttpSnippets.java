@@ -52,6 +52,7 @@ final class HttpSnippets {
                     SessionOptions.newBuilder()
                         .withModel(model)
                         .withSessionId(request.sessionId())
+                        .withPrincipal(request.owner())
                         .withSystemPrompt(promptFor(request.owner().tenant()))
                         .build())
             .withHost("0.0.0.0")

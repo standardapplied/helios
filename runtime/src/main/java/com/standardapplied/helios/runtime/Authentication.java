@@ -2,6 +2,7 @@
 
 package com.standardapplied.helios.runtime;
 
+import com.standardapplied.helios.core.common.Principal;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
 import java.util.Objects;
