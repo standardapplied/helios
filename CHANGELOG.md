@@ -4,6 +4,8 @@ All notable changes to Helios are documented here. Versions follow [SemVer](http
 
 ## Unreleased
 
+## [3.3.0] — 2026-12-29 — Principal scoping, parallel tool dispatch, and SessionLogQuery retrieval tools
+
 ### Added
 
 - `session.store.SessionLogQuery` (segregated read-only query SPI implemented by
