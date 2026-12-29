@@ -157,6 +157,15 @@ self-aware without breaking prompt caching or losing truncated output:
   (and `toDirectory(dir, referencePrefix)` for container/mount paths) writes owner-only (`0600`)
   UTF-8 files with `CREATE_NEW`.
 
+**Parallel tool dispatch.** Contiguous calls to concurrency-safe tools in one model turn —
+built-in stateless read tools (`Read`, `Grep`, `Glob`, `LS`, `MemoryRead`), `Agent` subagents, and
+any custom tool opting in via `ToolBinding.Builder.withConcurrencySafe(true)` (default `false`,
+fail-safe) — execute concurrently on virtual threads up to
+`SessionLimits.maxConcurrentToolCalls()` (default 8; set to `1` for strictly serial execution).
+`PreToolUse` hooks, authorization, `ToolResult` events, `PostToolUse` hooks and history appends
+still complete in exact call order, and any non-concurrency-safe tool (such as `Execute`,
+`MemoryWrite`, `Skill` or `AskUserQuestion`) acts as a barrier.
+
 <!-- snippet: QuickStarts#meterAndSpillover -->
 ```java
 var options =

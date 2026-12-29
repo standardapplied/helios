@@ -94,6 +94,7 @@ public final class GlobTool {
     return ToolBinding.newBuilder(tool)
         .withCategory(ToolCategory.READ)
         .withPathArgument(ToolBinding.PathArgument.optional("path", ".", workspace))
+        .withConcurrencySafe(true)
         .build();
   }
 

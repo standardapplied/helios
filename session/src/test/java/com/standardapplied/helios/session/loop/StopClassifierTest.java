@@ -5,6 +5,7 @@
 package com.standardapplied.helios.session.loop;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -236,10 +237,10 @@ final class StopClassifierTest {
   }
 
   @Test
-  void aTerminalNoLimitOrCancellationImposedIsItselfWhateverWasSpentSince() {
+  void aTerminalNoLimitCancellationOrStopHookImposedIsItselfWhateverWasSpentSince() {
     var decided =
-        new ResultMessage.Success(
-            SID, "run-1", "done", Usage.of(0, 0), CostEstimate.zero(), DECIDED, List.of());
+        new ResultMessage.Refusal(
+            SID, "run-1", "no", Usage.of(0, 0), CostEstimate.zero(), DECIDED, null);
 
     assertSame(decided, StopClassifier.withSpend(decided, lateSpend()));
   }
@@ -637,5 +638,52 @@ final class StopClassifierTest {
     assertEquals("broke " + marker, streamTerminal.error().message());
     assertEquals("said " + marker, providerTerminal.error().message());
     assertTrue(lengthTerminal.error().message().endsWith("; partial content: said " + marker));
+  }
+
+  @Test
+  void withSpendUpdatesSuccessUsageAndCostWhilePreservingResultAndCitations() {
+    var s = state();
+    var citation = com.standardapplied.helios.core.model.Citation.of("doc-1", "snippet");
+    s.totals().accumulateCitations(List.of(citation));
+    var initial = StopClassifier.success(s, "stopped");
+    s.totals().accumulateUsage(Usage.of(12, 5));
+    s.totals().accumulateCost(new CostEstimate(75L));
+
+    var updated =
+        assertInstanceOf(
+            ResultMessage.Success.class, StopClassifier.withSpend(initial, s.totals()));
+
+    assertEquals("stopped", updated.result());
+    assertEquals(Usage.of(12, 5), updated.usage());
+    assertEquals(new CostEstimate(75L), updated.cost());
+    assertEquals(initial.duration(), updated.duration());
+    assertEquals(List.of(citation), updated.citations());
+  }
+
+  @Test
+  void overBudgetDetectsExceededParentBudgetTransitively() {
+    var parent = state();
+    var child =
+        new SessionState(
+            "child",
+            new CancellationToken(),
+            Clock.systemUTC(),
+            Optional.of(parent.totals()),
+            java.util.OptionalLong.of(100L));
+    var grandchild =
+        new SessionState(
+            "grandchild",
+            new CancellationToken(),
+            Clock.systemUTC(),
+            Optional.of(child.totals()),
+            java.util.OptionalLong.empty());
+
+    assertFalse(StopClassifier.overBudget(child, defaults()));
+    assertFalse(StopClassifier.overBudget(grandchild, defaults()));
+
+    parent.totals().accumulateCost(new CostEstimate(101L));
+
+    assertTrue(StopClassifier.overBudget(child, defaults()));
+    assertTrue(StopClassifier.overBudget(grandchild, defaults()));
   }
 }

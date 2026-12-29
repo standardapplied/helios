@@ -17,6 +17,7 @@ import com.standardapplied.helios.session.loop.StoredHistory;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -92,7 +93,12 @@ public final class AgentSessionImpl implements AgentSession {
     var clock = options.clock();
     var cancellation = new CancellationToken();
     var state =
-        new SessionState(sessionId, cancellation, clock, parent.map(AgentTool.Parent::totals));
+        new SessionState(
+            sessionId,
+            cancellation,
+            clock,
+            parent.map(AgentTool.Parent::totals),
+            parent.map(AgentTool.Parent::maxBudgetMicroUsd).orElse(OptionalLong.empty()));
     SkillTool.systemPrompt(options)
         .ifPresent(prompt -> state.history().append(Message.system(prompt)));
     options

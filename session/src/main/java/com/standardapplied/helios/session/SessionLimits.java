@@ -19,11 +19,11 @@ import java.util.OptionalLong;
  * applies per call, per turn or per session, and {@code stopGrace} bounds both a run's end and the
  * session's close.
  *
- * <p>Ten orthogonal knobs — turns, dollars, wall-clock, default and maximum per-tool timeout, stop
- * grace, context tokens, stream-retry policy, start timeout, tool result size — each mapping to a
- * distinct termination path, recovery, shutdown or history behaviour. Limits are immutable for the
- * lifetime of a session; runtime mutation would let a long-running session escape the contract its
- * caller saw at construction.
+ * <p>Eleven orthogonal knobs — turns, dollars, wall-clock, default and maximum per-tool timeout,
+ * stop grace, context tokens, stream-retry policy, start timeout, tool result size, and concurrent
+ * tool dispatch cap — each mapping to a distinct termination path, recovery, shutdown, history or
+ * concurrency behaviour. Limits are immutable for the lifetime of a session; runtime mutation would
+ * let a long-running session escape the contract its caller saw at construction.
  *
  * <p>Defaults track Helios production values:
  *
@@ -85,6 +85,12 @@ import java.util.OptionalLong;
  *       When unset, {@link #effectiveMaxToolTimeout()} equals {@code toolTimeoutDefault}, so no
  *       tool call can extend its own deadline beyond the default; when set, it must be at least
  *       {@code toolTimeoutDefault} and caps any requested per-call timeout.
+ *   <li>{@code maxConcurrentToolCalls}: 8 — maximum number of contiguous {@linkplain
+ *       com.standardapplied.helios.session.tools.ToolBinding#concurrencySafe() concurrency-safe}
+ *       tool calls from one model turn that run in parallel. Hooks ({@code PreToolUse} / {@code
+ *       PostToolUse}), permission checks and history appends still execute in exact call order;
+ *       non-concurrency-safe calls act as barriers and run alone. Set to {@code 1} to force
+ *       strictly serial dispatch of every tool call.
  * </ul>
  *
  * <p>Currency is integer micro-USD (Stripe-style fixed-precision). See {@link CostEstimate} for the
@@ -120,6 +126,9 @@ import java.util.OptionalLong;
  *     resolver; non-null, and when present must be strictly positive, at most {@code
  *     Long.MAX_VALUE} nanoseconds, and at least {@code toolTimeoutDefault}. When empty, {@link
  *     #effectiveMaxToolTimeout()} returns {@code toolTimeoutDefault}
+ * @param maxConcurrentToolCalls maximum number of contiguous concurrency-safe tool calls dispatched
+ *     in parallel within a single model turn; must be strictly positive ({@code 1} disables
+ *     parallel tool dispatch)
  */
 public record SessionLimits(
     int maxTurns,
@@ -131,10 +140,12 @@ public record SessionLimits(
     StreamRetryPolicy streamRetryPolicy,
     Duration startTimeout,
     int maxToolResultChars,
-    Optional<Duration> maxToolTimeout) {
+    Optional<Duration> maxToolTimeout,
+    int maxConcurrentToolCalls) {
 
   private static final Duration MAX_DURATION = Duration.ofNanos(Long.MAX_VALUE);
   private static final int MIN_TOOL_RESULT_CHARS = 1_024;
+  private static final int DEFAULT_MAX_CONCURRENT_TOOL_CALLS = 8;
 
   private static final SessionLimits DEFAULTS =
       new SessionLimits(
@@ -147,7 +158,8 @@ public record SessionLimits(
           StreamRetryPolicy.defaults(),
           Duration.ofSeconds(60),
           65_536,
-          Optional.empty());
+          Optional.empty(),
+          DEFAULT_MAX_CONCURRENT_TOOL_CALLS);
 
   /**
    * Canonical constructor.
@@ -192,6 +204,10 @@ public record SessionLimits(
                 + "), got "
                 + max);
       }
+    }
+    if (maxConcurrentToolCalls <= 0) {
+      throw new IllegalArgumentException(
+          "maxConcurrentToolCalls must be positive, got " + maxConcurrentToolCalls);
     }
   }
 
@@ -248,7 +264,8 @@ public record SessionLimits(
         .withStreamRetryPolicy(streamRetryPolicy)
         .withStartTimeout(startTimeout)
         .withMaxToolResultChars(maxToolResultChars)
-        .withMaxToolTimeout(maxToolTimeout);
+        .withMaxToolTimeout(maxToolTimeout)
+        .withMaxConcurrentToolCalls(maxConcurrentToolCalls);
   }
 
   /** Mutable builder for {@link SessionLimits}. */
@@ -264,6 +281,7 @@ public record SessionLimits(
     private Duration startTimeout = DEFAULTS.startTimeout;
     private int maxToolResultChars = DEFAULTS.maxToolResultChars;
     private Optional<Duration> maxToolTimeout = DEFAULTS.maxToolTimeout;
+    private int maxConcurrentToolCalls = DEFAULTS.maxConcurrentToolCalls;
 
     private Builder() {}
 
@@ -453,6 +471,19 @@ public record SessionLimits(
     }
 
     /**
+     * Set the maximum number of contiguous concurrency-safe tool calls that may execute in parallel
+     * within one model turn. Defaults to {@code 8}; pass {@code 1} to force strictly serial
+     * execution of every tool call.
+     *
+     * @param maxConcurrentToolCalls strictly positive cap
+     * @return this builder
+     */
+    public Builder withMaxConcurrentToolCalls(int maxConcurrentToolCalls) {
+      this.maxConcurrentToolCalls = maxConcurrentToolCalls;
+      return this;
+    }
+
+    /**
      * Builds the immutable record, validating every value set; a builder that was never changed
      * builds limits equal to {@link #defaults()}.
      *
@@ -473,7 +504,8 @@ public record SessionLimits(
           streamRetryPolicy,
           startTimeout,
           maxToolResultChars,
-          maxToolTimeout);
+          maxToolTimeout,
+          maxConcurrentToolCalls);
     }
   }
 }

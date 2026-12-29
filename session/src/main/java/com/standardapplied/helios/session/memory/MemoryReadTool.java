@@ -83,6 +83,7 @@ public final class MemoryReadTool {
     return ToolBinding.newBuilder(tool)
         .withCategory(ToolCategory.READ)
         .withPathArgument(ToolBinding.PathArgument.required("path", MemoryPaths.INSTANCE))
+        .withConcurrencySafe(true)
         .build();
   }
 

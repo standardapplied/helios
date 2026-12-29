@@ -132,17 +132,22 @@ public final class StopClassifier {
     return Optional.empty();
   }
 
-  /** Whether the run's spend, its children's included, is strictly above its budget, if any. */
+  /**
+   * Whether the run's spend (its children's included) is strictly above its own budget, or an
+   * enclosing parent run's spend has exceeded its budget.
+   */
   static boolean overBudget(SessionState state, SessionLimits limits) {
     return limits.maxBudgetMicroUsd().isPresent()
-        && state.totals().cost().microUsd() > limits.maxBudgetMicroUsd().getAsLong();
+            && state.totals().cost().microUsd() > limits.maxBudgetMicroUsd().getAsLong()
+        || state.totals().parentOverBudget();
   }
 
   /**
-   * {@code terminal} with the usage and cost of {@code totals} as they are now, if a limit or the
-   * run's cancellation imposed it; any other terminal as it is. A run those ended may leave tool
-   * calls running, and what one adds to the totals while it stops, a subagent's spend, counts. The
-   * terminal's type, reason and duration stay as decided.
+   * {@code terminal} with the usage and cost of {@code totals} as they are now, if a limit, the
+   * run's cancellation, or a hook {@code Stop} ({@link ResultMessage.Success}) ended it; any other
+   * terminal as it is. A run those ended may leave tool calls running, and what one adds to the
+   * totals while it stops, a subagent's spend, counts. The terminal's type, reason, duration and
+   * citations stay as decided.
    */
   static ResultMessage withSpend(ResultMessage terminal, SessionTotals totals) {
     var usage = totals.usage();
@@ -151,6 +156,15 @@ public final class StopClassifier {
       return terminal;
     }
     return switch (terminal) {
+      case ResultMessage.Success ended ->
+          new ResultMessage.Success(
+              ended.sessionId(),
+              ended.runId(),
+              ended.result(),
+              usage,
+              cost,
+              ended.duration(),
+              ended.citations());
       case ResultMessage.Cancelled ended ->
           new ResultMessage.Cancelled(
               ended.sessionId(), ended.runId(), ended.reason(), usage, cost, ended.duration());

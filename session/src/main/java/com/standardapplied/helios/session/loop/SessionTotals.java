@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -38,12 +39,35 @@ public final class SessionTotals {
   private final InstantSource clock;
   private final Instant startedAt;
   private final Optional<SessionTotals> parentRun;
+  private final OptionalLong parentBudget;
 
   /** The totals of a run started now, rolling up into {@code parentRun}'s if present. */
   SessionTotals(InstantSource clock, Optional<SessionTotals> parentRun) {
+    this(clock, parentRun, OptionalLong.empty());
+  }
+
+  /**
+   * The totals of a run started now, rolling up into {@code parentRun}'s if present, subject to
+   * {@code parentBudget} when the parent run carries a budget ceiling.
+   */
+  SessionTotals(InstantSource clock, Optional<SessionTotals> parentRun, OptionalLong parentBudget) {
     this.clock = clock;
     this.startedAt = clock.instant();
     this.parentRun = parentRun;
+    this.parentBudget = parentBudget;
+  }
+
+  /**
+   * Whether an enclosing parent run whose totals this run rolls up into has exceeded its own budget
+   * ceiling, checked transitively across nested subagents.
+   */
+  boolean parentOverBudget() {
+    return parentRun
+        .map(
+            parent ->
+                parentBudget.isPresent() && parent.cost().microUsd() > parentBudget.getAsLong()
+                    || parent.parentOverBudget())
+        .orElse(false);
   }
 
   /**

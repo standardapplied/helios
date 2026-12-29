@@ -11,6 +11,7 @@ import com.standardapplied.helios.session.ResultMessage;
 import java.time.InstantSource;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -43,6 +44,7 @@ public final class SessionState {
   private final InstantSource clock;
   private final ConversationHistory history;
   private final Optional<SessionTotals> parentRun;
+  private final OptionalLong parentBudget;
   private final SessionTotals totals;
   private final SessionEnding ending;
   private CompletableFuture<Void> cancelling;
@@ -84,6 +86,27 @@ public final class SessionState {
       CancellationToken cancellation,
       InstantSource clock,
       Optional<SessionTotals> parentRun) {
+    this(sessionId, cancellation, clock, parentRun, OptionalLong.empty());
+  }
+
+  /**
+   * Build the state of a new session whose totals roll up into {@code parentRun}'s and whose turns
+   * observe {@code parentBudget} when the enclosing parent run carries a budget ceiling.
+   *
+   * @param sessionId stable session identifier; non-blank
+   * @param cancellation the session's cancellation token; non-null
+   * @param clock the time source that drives {@link SessionTotals#elapsed()}; non-null
+   * @param parentRun the totals of the run whose {@code Agent} call opened the session, or empty
+   * @param parentBudget the parent run's budget ceiling in micro-USD, or empty
+   * @throws NullPointerException if an argument is null
+   * @throws IllegalArgumentException if {@code sessionId} is blank
+   */
+  public SessionState(
+      String sessionId,
+      CancellationToken cancellation,
+      InstantSource clock,
+      Optional<SessionTotals> parentRun,
+      OptionalLong parentBudget) {
     Objects.requireNonNull(sessionId, "sessionId must not be null");
     if (Strings.isBlank(sessionId)) {
       throw new IllegalArgumentException("sessionId must not be blank");
@@ -91,13 +114,15 @@ public final class SessionState {
     Objects.requireNonNull(cancellation, "cancellation must not be null");
     Objects.requireNonNull(clock, "clock must not be null");
     Objects.requireNonNull(parentRun, "parentRun must not be null");
+    Objects.requireNonNull(parentBudget, "parentBudget must not be null");
     this(
         sessionId,
         cancellation,
         clock,
         new ConversationHistory(),
         new SessionEnding(sessionId, cancellation),
-        parentRun);
+        parentRun,
+        parentBudget);
   }
 
   private SessionState(
@@ -106,13 +131,15 @@ public final class SessionState {
       InstantSource clock,
       ConversationHistory history,
       SessionEnding ending,
-      Optional<SessionTotals> parentRun) {
+      Optional<SessionTotals> parentRun,
+      OptionalLong parentBudget) {
     this.sessionId = sessionId;
     this.runId = "run-" + Ids.newId();
     this.cancellation = cancellation;
     this.clock = clock;
     this.parentRun = parentRun;
-    this.totals = new SessionTotals(clock, parentRun);
+    this.parentBudget = parentBudget;
+    this.totals = new SessionTotals(clock, parentRun, parentBudget);
     this.history = history;
     this.ending = ending;
   }
@@ -133,7 +160,8 @@ public final class SessionState {
         session.clock,
         session.history,
         session.ending,
-        session.parentRun);
+        session.parentRun,
+        session.parentBudget);
   }
 
   /**
